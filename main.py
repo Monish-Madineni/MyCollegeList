@@ -386,12 +386,23 @@ def particular_college(session:SessionDep, request: Request, inst_code, phase: i
     else:
         course_table = Courses_LastRank
 
-    statement = (select(Colleges, course_table)
-                 .join(course_table, Colleges.inst_code == course_table.inst_code))
-    statement = statement.where(Colleges.inst_code == inst_code)
-    results = session.exec(statement).all()
-
-    college = results[0][0] if results else None
+    college = session.get(Colleges, inst_code)
+    results = []
+    branch_fees = {}
+    college_fee = None
+    if college:
+        results = session.exec(
+            select(course_table).where(course_table.inst_code == inst_code)
+        ).all()
+        fee_courses = results if course_table is Courses_LastRank else session.exec(
+            select(Courses_LastRank).where(Courses_LastRank.inst_code == inst_code)
+        ).all()
+        branch_fees = {course.branch_code: course.fee for course in fee_courses}
+        fee_values = set(branch_fees.values())
+        if len(fee_values) == 1 and None not in fee_values and all(
+            course.branch_code in branch_fees for course in results
+        ):
+            college_fee = next(iter(fee_values))
 
     return templates.TemplateResponse(
         request,
@@ -400,7 +411,9 @@ def particular_college(session:SessionDep, request: Request, inst_code, phase: i
             "request": request,
             "results": results,
             "selected_phase": phase,
-            "college": college
+            "college": college,
+            "college_fee": college_fee,
+            "branch_fees": branch_fees
         }
     )
     

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% set finder = active == 'finder' %}
+{% set page_title = 'Rank finder' if finder else 'Browse cutoffs' %}
+{% set phase = selected_phase|default(3) %}
+{% set branches = selected_courses|default(['CSE']) %}
+{% block title %}{{ page_title }} | MyCollegeList{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <p class="eyebrow">TG EAPCET</p>
+  <h1>{{ page_title }}</h1>
+  <p>{% if finder %}Enter your rank to see nearby historical cutoffs for the branches you’re considering.{% else %}Filter historical closing ranks by branch, category, and counselling phase.{% endif %}</p>
+</header>
+<div class="search-layout">
+  <form method="post" action="{{ '/smart_search_results' if finder else '/search_results' }}" class="panel filters" data-filters>
+    <h2>Search filters</h2>
+    {% if finder %}
+    <label class="field">Your rank
+      <input type="number" name="user_rank" value="{{ selected_userrank|default('') }}" placeholder="e.g. 25000" min="1" required inputmode="numeric">
+    </label>
+    {% else %}
+    <fieldset>
+      <legend>Rank range</legend>
+      <div class="fields-row">
+        <label class="field">From<input type="number" min="0" name="lower_rank" value="{{ selected_lowerrank|default(0) }}" required inputmode="numeric"></label>
+        <label class="field">To<input type="number" min="1" name="upper_rank" value="{{ selected_upperrank|default(10000) }}" required inputmode="numeric"></label>
+      </div>
+    </fieldset>
+    {% endif %}
+    <fieldset>
+      <legend>Branches</legend>
+      <details class="branch-picker" data-branches>
+        <summary><span data-branch-summary>{{ branches|join(', ') }}</span></summary>
+        <div class="branch-options">
+          {% for code in course_types|unique %}
+            <label><input type="checkbox" name="courses" value="{{ code }}" {% if code in branches %}checked{% endif %}><span>{{ code }}</span></label>
+          {% endfor %}
+        </div>
+      </details>
+    </fieldset>
+    <div class="fields-row">
+      <label class="field">Category
+        <select name="caste">
+          {% for category in caste_types %}
+            <option value="{{ category }}" {% if category == selected_caste|default('OC') %}selected{% endif %}>{{ category|replace('_', '-') }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">Seat group
+        <select name="gender">
+          <option value="BOY">Boys</option>
+          <option value="GIRL" {% if selected_gender|default('BOYS') in ['GIRL', 'GIRLS'] %}selected{% endif %}>Girls</option>
+        </select>
+      </label>
+    </div>
+    <label class="field">Counselling phase
+      <select name="phase">
+        {% for value, label in [(3, 'Final'), (1, 'Phase 1 · 2025'), (2, 'Phase 2 · 2025')] %}
+          <option value="{{ value }}" {% if phase == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="button primary" type="submit">{{ 'Find colleges' if finder else 'Show cutoffs' }} <span aria-hidden="true">↗</span></button>
+  </form>
+  <section class="panel results" id="results" aria-labelledby="results-heading">
+    <div class="results-head">
+      <h2 id="results-heading">{{ 'College matches' if finder else 'Cutoff results' }}</h2>
+      {% if selected_phase is defined %}<span class="count">{{ results|length }} {{ 'result' if results|length == 1 else 'results' }}</span>{% endif %}
+    </div>
+    {% if results %}
+    <ul class="result-list">
+      {% for item in results %}
+      <li>
+        <a class="result" href="/colleges/{{ item.inst_code }}?phase={{ phase }}">
+          <span class="result-text">
+            <span class="code">{{ item.inst_code }}</span>
+            <strong>{{ item.college }}</strong>
+            <span class="muted">{{ item.course }}</span>
+          </span>
+          <span class="rank"><strong>{{ '{:,}'.format(item.last_rank) }}</strong><span>Closing rank</span></span>
+          <span class="result-arrow" aria-hidden="true">↗</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+      <div class="empty">
+        <span class="empty-icon" aria-hidden="true">⌕</span>
+        {% if selected_phase is defined %}
+          <h3>No matching cutoffs</h3><p>Try another branch, category, or counselling phase.</p>
+        {% else %}
+          <h3>{{ 'Where could your rank take you?' if finder else 'Explore closing ranks' }}</h3>
+          <p>{{ 'Enter your rank and choose your branches to get started.' if finder else 'Choose your filters to see qualifying college and branch cutoffs.' }}</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

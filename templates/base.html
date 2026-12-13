@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    try {
+      const theme = localStorage.getItem("mcl-theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    } catch {}
+  </script>
+  <title>{% block title %}MyCollegeList{% endblock %}</title>
+  <meta name="description" content="Explore Telangana engineering colleges and TG EAPCET counselling cutoffs.">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/site.css">
+  <script src="/static/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap header-inner">
+      <a href="/" class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>MyCollegeList</a>
+      <form action="/college_search" class="lookup-form" data-lookup role="search" aria-label="Find a college">
+        <label class="visually-hidden" for="college-name">College name or code</label>
+        <div class="lookup-controls">
+          <div class="suggestion-field">
+            <input type="search" id="college-name" name="q" placeholder="College name or code" autocomplete="off" required>
+            <ul class="suggestions" aria-label="College suggestions" hidden></ul>
+          </div>
+          <button class="button dark" type="submit">Search</button>
+        </div>
+        <p class="visually-hidden" role="status" data-lookup-status></p>
+      </form>
+      <nav aria-label="Main navigation">
+        <a href="/smart_search/" {% if active == 'finder' %}aria-current="page"{% endif %}>Rank finder</a>
+        <a href="/search/" {% if active == 'browse' %}aria-current="page"{% endif %}>Browse cutoffs</a>
+      </nav>
+      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="true" hidden>
+        <span class="theme-icon" aria-hidden="true">☾</span>
+        <span class="theme-label" aria-hidden="true">Dark</span>
+      </button>
+    </div>
+  </header>
+  <main id="main" class="wrap">{% block content %}{% endblock %}</main>
+  <footer class="wrap footer"><a href="/">MyCollegeList</a><span>TG EAPCET counselling cutoffs</span></footer>
+</body>
+</html>
