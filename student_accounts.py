@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import logging
 import os
 import secrets
 import time
@@ -12,6 +13,7 @@ from discussions import POSTGRES_URL, connection
 
 
 router = APIRouter()
+logger = logging.getLogger("uvicorn.error")
 SESSION_COOKIE = "mcl_account_session"
 LOGIN_COOKIE = "mcl_google_login"
 SESSION_AGE = 30 * 24 * 60 * 60
@@ -145,11 +147,38 @@ def google_identity(code: str, verifier: str, nonce: str):
             "grant_type": "authorization_code", "code": code,
             "redirect_uri": redirect_uri, "code_verifier": verifier,
         }, timeout=10)
-        response.raise_for_status()
-        claims = id_token.verify_oauth2_token(response.json()["id_token"], GoogleRequest(), client_id)
-    except (requests.RequestException, GoogleAuthError, KeyError, ValueError) as error:
-        raise HTTPException(400, "Google sign-in could not be completed. Start again from Discussions.") from error
+    except requests.RequestException as error:
+        logger.warning("Google sign-in token request failed (%s)", type(error).__name__)
+        raise HTTPException(502, "Google could not be reached. Try signing in again from Discussions.") from None
+
+    if not response.ok:
+        messages = {
+            "invalid_client": "Google rejected the app's OAuth credentials.",
+            "unauthorized_client": "Google did not authorize this OAuth client to sign in.",
+            "invalid_grant": "Google rejected this sign-in attempt. Start a new sign-in from Discussions.",
+            "redirect_uri_mismatch": "Google rejected the app's callback URL.",
+        }
+        try:
+            payload = response.json()
+            reason = payload.get("error") if isinstance(payload, dict) else None
+        except ValueError:
+            reason = None
+        if not isinstance(reason, str) or reason not in messages:
+            reason = "unknown"
+        logger.warning("Google sign-in token exchange rejected (HTTP %s, %s)", response.status_code, reason)
+        raise HTTPException(400, messages.get(reason, "Google rejected the sign-in request. Try again from Discussions."))
+
+    try:
+        token_response = response.json()
+        identity_token = token_response.get("id_token") if isinstance(token_response, dict) else None
+        if not isinstance(identity_token, str) or not identity_token:
+            raise ValueError("No ID token")
+        claims = id_token.verify_oauth2_token(identity_token, GoogleRequest(), client_id)
+    except (requests.RequestException, GoogleAuthError, ValueError) as error:
+        logger.warning("Google sign-in ID token verification failed (%s)", type(error).__name__)
+        raise HTTPException(400, "Google returned a sign-in token the site could not verify.") from None
     if claims.get("nonce") != nonce or not isinstance(claims.get("sub"), str) or not claims["sub"]:
+        logger.warning("Google sign-in ID token did not match the login attempt")
         raise HTTPException(400, "Google sign-in could not be verified.")
     name = claims.get("given_name") or claims.get("name") or "Student"
     return claims["sub"], name.strip()[:40] or "Student"
