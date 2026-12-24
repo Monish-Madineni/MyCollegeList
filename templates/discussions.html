@@ -1,0 +1,102 @@
+{% set discussions_url = '?phase=' ~ selected_phase ~ '&tab=discussions' %}
+{% set discussion_action = '/colleges/' ~ college.inst_code ~ '/discussions' %}
+<section class="panel discussion-account" aria-label="Discussion account">
+  {% if account %}
+    <p>Posting as <strong>{{ account.display_name }}</strong></p>
+    <form action="/auth/logout" method="post">
+      <input type="hidden" name="token" value="{{ account.csrf_token }}">
+      <input type="hidden" name="next_path" value="{{ discussion_path }}">
+      <button class="button vote-button" type="submit">Sign out</button>
+    </form>
+  {% else %}
+    <div>
+      <h2>Join the discussion</h2>
+      <p class="muted">Sign in to ask questions, reply, and mark answers helpful.</p>
+    </div>
+    {% if google_enabled %}
+      <a class="button primary" href="/auth/google?{{ {'next_path': discussion_path}|urlencode }}">Continue with Google</a>
+    {% else %}
+      <span class="count">Google sign-in setup pending</span>
+    {% endif %}
+  {% endif %}
+</section>
+{% if question %}
+  <a class="discussion-back" href="{{ discussions_url }}">← All discussions</a>
+  <article class="panel discussion-question">
+    <p class="post-meta"><strong>{{ question.author }}</strong> · <time datetime="{{ question.created_at[:10] }}">{{ question.created_at[:10] }}</time></p>
+    <h2>{{ question.title }}</h2>
+    <p class="post-body">{{ question.body }}</p>
+  </article>
+  <div class="discussion-layout{% if not account %} discussion-readonly{% endif %}">
+    <section class="panel discussion-list" aria-labelledby="replies-heading">
+      <div class="results-head">
+        <h2 id="replies-heading">Replies</h2>
+        <span class="count">{{ replies|length }}</span>
+        {% if account %}<a class="compose-link" href="#reply-body">Write a reply</a>{% endif %}
+      </div>
+      {% for reply in replies %}
+      <article class="discussion-reply" id="reply-{{ reply.id }}">
+        <p class="post-meta"><strong>{{ reply.author }}</strong> · <time datetime="{{ reply.created_at[:10] }}">{{ reply.created_at[:10] }}</time></p>
+        <p class="post-body">{{ reply.body }}</p>
+        {% if account %}
+        <form action="{{ discussion_action }}/{{ question.id }}/replies/{{ reply.id }}/helpful?phase={{ selected_phase }}" method="post">
+          <input type="hidden" name="token" value="{{ account.csrf_token }}">
+          <input type="hidden" name="helpful" value="{{ 'false' if reply.voted else 'true' }}">
+          <button class="button vote-button" type="submit" aria-pressed="{{ 'true' if reply.voted else 'false' }}">
+            <span aria-hidden="true">↑</span> Helpful <span class="vote-count">{{ reply.helpful_count }}</span>
+          </button>
+        </form>
+        {% else %}
+          <span class="post-meta">{{ reply.helpful_count }} helpful</span>
+        {% endif %}
+      </article>
+      {% else %}
+        <div class="empty"><h3>No replies yet</h3><p>Share what you know about this college.</p></div>
+      {% endfor %}
+    </section>
+    {% if account %}
+    <form class="panel discussion-form" aria-labelledby="reply-heading" action="{{ discussion_action }}/{{ question.id }}/replies?phase={{ selected_phase }}" method="post">
+      <h2 id="reply-heading">Write a reply</h2>
+      <input type="hidden" name="token" value="{{ account.csrf_token }}">
+      <label class="field">Your reply<textarea id="reply-body" name="body" rows="5" maxlength="4000" required></textarea></label>
+      <p class="form-note">Replies are public. Keep personal contact details private.</p>
+      <button class="button primary" type="submit">Post reply</button>
+    </form>
+    {% endif %}
+  </div>
+{% else %}
+  <div class="discussion-layout{% if not account %} discussion-readonly{% endif %}">
+    <section class="panel discussion-list" aria-labelledby="discussions-heading">
+      <div class="results-head">
+        <h2 id="discussions-heading">College discussions</h2>
+        <span class="count">{{ questions|length }} {{ 'question' if questions|length == 1 else 'questions' }}</span>
+        {% if account %}<a class="compose-link" href="#question-title">Ask a question</a>{% endif %}
+      </div>
+      {% if questions %}
+      <ul class="thread-list">
+        {% for item in questions %}
+        <li>
+          <a class="thread-link" href="{{ discussions_url }}&amp;thread={{ item.id }}">
+            <strong>{{ item.title }}</strong>
+            <span class="thread-preview">{{ item.body|truncate(130) }}</span>
+            <span class="post-meta">{{ item.author }} · <time datetime="{{ item.created_at[:10] }}">{{ item.created_at[:10] }}</time> · {{ item.reply_count }} {{ 'reply' if item.reply_count == 1 else 'replies' }}</span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+        <div class="empty"><h3>No questions yet</h3><p>Start the conversation about this college.</p></div>
+      {% endif %}
+    </section>
+    {% if account %}
+    <form class="panel discussion-form" aria-labelledby="ask-heading" action="{{ discussion_action }}?phase={{ selected_phase }}" method="post">
+      <h2 id="ask-heading">Ask a question</h2>
+      <input type="hidden" name="token" value="{{ account.csrf_token }}">
+      <label class="field">Question<input id="question-title" name="title" maxlength="140" placeholder="What would you like to know?" required></label>
+      <label class="field">Details<textarea name="body" maxlength="4000" rows="4" placeholder="Add context that will help others answer." required></textarea></label>
+      <p class="form-note">Questions are public. Keep personal contact details private.</p>
+      <button class="button primary" type="submit">Post question</button>
+    </form>
+    {% endif %}
+  </div>
+{% endif %}

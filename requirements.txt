@@ -4,3 +4,6 @@ sqlmodel
 jinja2
 python-multipart
 rapidfuzz
+google-auth[requests]
+psycopg[binary]
+python-dotenv

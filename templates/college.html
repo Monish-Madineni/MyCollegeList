@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ college.inst_name if college else 'College cutoffs' }} | MyCollegeList{% endblock %}
+{% block title %}{{ question.title if question else (college.inst_name if college else 'College cutoffs') }} | MyCollegeList{% endblock %}
 {% block content %}
 <header class="page-intro profile">
   <p class="eyebrow">{{ college.inst_code if college else 'TG EAPCET' }}</p>
@@ -15,6 +15,15 @@
   </dl>
   {% endif %}
 </header>
+{% if college %}
+<nav class="college-tabs" aria-label="College sections">
+  <a href="?phase={{ selected_phase }}" {% if college_tab == 'cutoffs' %}aria-current="page"{% endif %}>Cutoffs</a>
+  <a href="?phase={{ selected_phase }}&amp;tab=discussions" {% if college_tab == 'discussions' %}aria-current="page"{% endif %}>Discussions</a>
+</nav>
+{% endif %}
+{% if college_tab == 'discussions' %}
+  {% include "discussions.html" %}
+{% else %}
 <section class="panel college-cutoffs" aria-labelledby="branch-heading">
   <div class="results-head">
     <h2 id="branch-heading">Branch cutoffs</h2>
@@ -48,4 +57,5 @@
   <div class="empty"><h3>No cutoffs for this phase</h3><p>Choose another phase or <a href="#college-name">find a different college</a>.</p></div>
   {% endfor %}
 </section>
+{% endif %}
 {% endblock %}

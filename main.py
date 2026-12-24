@@ -1,4 +1,5 @@
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import quote, urlencode
 from fastapi import Depends, FastAPI, HTTPException, Query, Request,Form
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 from pydantic import BaseModel
@@ -7,9 +8,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 from rapidfuzz import fuzz, process
 import os
+import discussions
+import student_accounts
 from fastapi.staticfiles import StaticFiles
 
 app = FastAPI()
+app.include_router(student_accounts.router)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -140,6 +144,8 @@ engine = create_engine(
 )
 
 SQLModel.metadata.create_all(engine)
+student_accounts.initialize()
+discussions.initialize()
 def get_session():
     with Session(engine) as session:
         yield session
@@ -378,7 +384,10 @@ def read_colleges( session: SessionDep,request: Request,courses: list[str] = For
     )
 
 @app.get("/colleges/{inst_code}")
-def particular_college(session:SessionDep, request: Request, inst_code, phase: int = 3):
+def particular_college(
+    session: SessionDep, request: Request, inst_code: str, phase: int = 3,
+    tab: Literal["cutoffs", "discussions"] = "cutoffs", thread: int | None = None,
+):
     if phase == 1:
         course_table = Courses_phase1
     elif phase == 2:
@@ -404,19 +413,79 @@ def particular_college(session:SessionDep, request: Request, inst_code, phase: i
         ):
             college_fee = next(iter(fee_values))
 
-    return templates.TemplateResponse(
+    context = {
+        "college": college,
+        "results": results,
+        "selected_phase": phase,
+        "college_fee": college_fee,
+        "branch_fees": branch_fees,
+        "college_tab": tab,
+    }
+    if tab == "discussions":
+        if college is None:
+            raise HTTPException(404, "College not found.")
+        account = student_accounts.current_account(request)
+        context["account"] = account
+        context["google_enabled"] = student_accounts.google_enabled()
+        context["discussion_path"] = request.url.path + "?" + request.url.query
+        if thread is None:
+            context["questions"] = discussions.questions_for(inst_code)
+        else:
+            account_id = account["id"] if account else None
+            context["question"], context["replies"] = discussions.read_question(inst_code, thread, account_id)
+
+    response = templates.TemplateResponse(
         request,
         "college.html",
-        {
-            "request": request,
-            "results": results,
-            "selected_phase": phase,
-            "college": college,
-            "college_fee": college_fee,
-            "branch_fees": branch_fees
-        }
+        context,
     )
-    
+    if tab == "discussions":
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def discussion_redirect(inst_code: str, phase: int, thread: int, anchor: str = ""):
+    query = urlencode({"phase": phase, "tab": "discussions", "thread": thread})
+    return RedirectResponse(f"/colleges/{quote(inst_code, safe='')}?{query}{anchor}", status_code=303)
+
+
+@app.post("/colleges/{inst_code}/discussions")
+def create_question(
+    session: SessionDep, request: Request, inst_code: str,
+    title: Annotated[str, Form(max_length=140)],
+    body: Annotated[str, Form(max_length=4000)],
+    token: Annotated[str, Form(max_length=64)],
+    phase: int = 3,
+):
+    account = student_accounts.require_account(request, token)
+    if session.get(Colleges, inst_code) is None:
+        raise HTTPException(404, "College not found.")
+    question_id = discussions.add_question(inst_code, account, title, body)
+    return discussion_redirect(inst_code, phase, question_id)
+
+
+@app.post("/colleges/{inst_code}/discussions/{question_id}/replies")
+def create_reply(
+    request: Request, inst_code: str, question_id: int,
+    body: Annotated[str, Form(max_length=4000)],
+    token: Annotated[str, Form(max_length=64)],
+    phase: int = 3,
+):
+    account = student_accounts.require_account(request, token)
+    reply_id = discussions.add_reply(inst_code, question_id, account, body)
+    return discussion_redirect(inst_code, phase, question_id, f"#reply-{reply_id}")
+
+
+@app.post("/colleges/{inst_code}/discussions/{question_id}/replies/{reply_id}/helpful")
+def mark_reply_helpful(
+    request: Request, inst_code: str, question_id: int, reply_id: int,
+    token: Annotated[str, Form(max_length=64)],
+    helpful: Annotated[bool, Form()],
+    phase: int = 3,
+):
+    account = student_accounts.require_account(request, token)
+    discussions.set_helpful(inst_code, question_id, reply_id, account["id"], helpful)
+    return discussion_redirect(inst_code, phase, question_id, f"#reply-{reply_id}")
 
 @app.get("/api/colleges/")
 def api_read_colleges( session: SessionDep, filters: CollegeFilter):

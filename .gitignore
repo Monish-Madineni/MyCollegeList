@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 .env
 .vscode/
+discussions.db*
+.neon
+node_modules/
+.env.local
