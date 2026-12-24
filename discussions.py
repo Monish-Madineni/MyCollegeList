@@ -72,17 +72,29 @@ def initialize():
                 account_id INTEGER NOT NULL REFERENCES accounts(id),
                 PRIMARY KEY (reply_id, account_id)
             );
+            CREATE TABLE IF NOT EXISTS account_post_votes (
+                question_id INTEGER NOT NULL REFERENCES questions(id),
+                account_id INTEGER NOT NULL REFERENCES accounts(id),
+                value INTEGER NOT NULL CHECK (value IN (-1, 1)),
+                PRIMARY KEY (question_id, account_id)
+            );
         """)
+        columns_to_add = (
+            ("questions", "account_id", "INTEGER REFERENCES accounts(id)"),
+            ("replies", "account_id", "INTEGER REFERENCES accounts(id)"),
+            ("replies", "parent_id", "INTEGER REFERENCES replies(id)"),
+            ("account_helpful_votes", "value", "INTEGER NOT NULL DEFAULT 1 CHECK (value IN (-1, 1))"),
+        )
         if POSTGRES_URL:
-            for table in ("questions", "replies"):
-                database.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS account_id INTEGER REFERENCES accounts(id)")
+            for table, name, definition in columns_to_add:
+                database.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {definition}")
             return
 
         database.execute("BEGIN IMMEDIATE")
-        for table in ("questions", "replies"):
+        for table, name, definition in columns_to_add:
             columns = {column["name"] for column in database.execute(f"PRAGMA table_info({table})")}
-            if "account_id" not in columns:
-                database.execute(f"ALTER TABLE {table} ADD COLUMN account_id INTEGER REFERENCES accounts(id)")
+            if name not in columns:
+                database.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
 
 
 def required_text(value: str, label: str):
@@ -92,17 +104,33 @@ def required_text(value: str, label: str):
     return trimmed
 
 
-def questions_for(college: str):
+FEED_ORDER = {
+    "new": "q.created_at DESC, q.id DESC",
+    "top": "score DESC, q.created_at DESC, q.id DESC",
+    "active": "latest_activity DESC, q.id DESC",
+}
+
+POST_VOTES = """
+    COALESCE((SELECT SUM(v.value) FROM account_post_votes v WHERE v.question_id = q.id), 0) AS score,
+    COALESCE((SELECT v.value FROM account_post_votes v WHERE v.question_id = q.id AND v.account_id = ?), 0) AS my_vote
+"""
+
+
+def questions_for(college: str, account_id: int | None = None, sort: str = "new"):
+    order = FEED_ORDER[sort]
     with connection() as database:
-        return database.execute("""
-            SELECT q.*, (SELECT COUNT(*) FROM replies r WHERE r.question_id = q.id) AS reply_count
-            FROM questions q WHERE q.college = ? ORDER BY q.id DESC
-        """, (college,)).fetchall()
+        return database.execute(f"""
+            SELECT q.*, {POST_VOTES},
+                   (SELECT COUNT(*) FROM replies r WHERE r.question_id = q.id) AS reply_count,
+                   COALESCE((SELECT MAX(r.created_at) FROM replies r WHERE r.question_id = q.id), q.created_at) AS latest_activity
+            FROM questions q WHERE q.college = ? ORDER BY {order}
+        """, (account_id, college)).fetchall()
 
 
-def require_question(database, college: str, question_id: int):
+def require_question(database, college: str, question_id: int, account_id: int | None = None):
     question = database.execute(
-        "SELECT * FROM questions WHERE id = ? AND college = ?", (question_id, college)
+        f"SELECT q.*, {POST_VOTES} FROM questions q WHERE q.id = ? AND q.college = ?",
+        (account_id, question_id, college),
     ).fetchone()
     if question is None:
         raise HTTPException(404, "Discussion not found for this college.")
@@ -111,16 +139,25 @@ def require_question(database, college: str, question_id: int):
 
 def read_question(college: str, question_id: int, account_id: int | None):
     with connection() as database:
-        question = require_question(database, college, question_id)
+        question = require_question(database, college, question_id, account_id)
         replies = database.execute("""
-            SELECT r.*, COUNT(v.account_id) AS helpful_count,
-                   MAX(CASE WHEN v.account_id = ? THEN 1 ELSE 0 END) AS voted
+            SELECT r.*, COALESCE(SUM(v.value), 0) AS score,
+                   COALESCE(MAX(CASE WHEN v.account_id = ? THEN v.value END), 0) AS my_vote
             FROM replies r LEFT JOIN account_helpful_votes v ON v.reply_id = r.id
             WHERE r.question_id = ?
             GROUP BY r.id
-            ORDER BY helpful_count DESC, r.id
+            ORDER BY score DESC, r.id
         """, (account_id, question_id)).fetchall()
-        return question, replies
+        by_parent = {}
+        for reply in replies:
+            by_parent.setdefault(reply["parent_id"], []).append(reply)
+        ordered = []
+        stack = [(reply, 0) for reply in reversed(by_parent.get(None, []))]
+        while stack:
+            reply, depth = stack.pop()
+            ordered.append({**dict(reply), "depth": depth})
+            stack.extend((child, depth + 1) for child in reversed(by_parent.get(reply["id"], [])))
+        return question, ordered
 
 
 def add_question(college: str, account, title: str, body: str):
@@ -133,30 +170,44 @@ def add_question(college: str, account, title: str, body: str):
         return cursor.fetchone()["id"]
 
 
-def add_reply(college: str, question_id: int, account, body: str):
+def add_reply(college: str, question_id: int, account, body: str, parent_id: int | None = None):
     with connection() as database:
         require_question(database, college, question_id)
+        if parent_id is not None:
+            require_reply(database, question_id, parent_id)
         cursor = database.execute(
-            "INSERT INTO replies (question_id, account_id, author, body) VALUES (?, ?, ?, ?) RETURNING id",
-            (question_id, account["id"], account["display_name"], required_text(body, "a reply")),
+            "INSERT INTO replies (question_id, account_id, author, body, parent_id) VALUES (?, ?, ?, ?, ?) RETURNING id",
+            (question_id, account["id"], account["display_name"], required_text(body, "a reply"), parent_id),
         )
         return cursor.fetchone()["id"]
 
 
 def set_helpful(college: str, question_id: int, reply_id: int, account_id: int, helpful: bool):
+    set_vote(college, question_id, account_id, int(helpful), reply_id=reply_id)
+
+
+def require_reply(database, question_id: int, reply_id: int):
+    reply = database.execute(
+        "SELECT id FROM replies WHERE id = ? AND question_id = ?", (reply_id, question_id)
+    ).fetchone()
+    if reply is None:
+        raise HTTPException(404, "Reply not found in this discussion.")
+
+
+def set_vote(college: str, question_id: int, account_id: int, value: int, reply_id: int | None = None):
     with connection() as database:
         require_question(database, college, question_id)
-        reply = database.execute(
-            "SELECT id FROM replies WHERE id = ? AND question_id = ?", (reply_id, question_id)
-        ).fetchone()
-        if reply is None:
-            raise HTTPException(404, "Reply not found in this discussion.")
-        if helpful:
-            database.execute("""
-                INSERT INTO account_helpful_votes (reply_id, account_id) VALUES (?, ?)
-                ON CONFLICT (reply_id, account_id) DO NOTHING
-            """, (reply_id, account_id))
+        if reply_id is None:
+            table, column, target = "account_post_votes", "question_id", question_id
+        else:
+            require_reply(database, question_id, reply_id)
+            table, column, target = "account_helpful_votes", "reply_id", reply_id
+        if value:
+            database.execute(f"""
+                INSERT INTO {table} ({column}, account_id, value) VALUES (?, ?, ?)
+                ON CONFLICT ({column}, account_id) DO UPDATE SET value = excluded.value
+            """, (target, account_id, value))
         else:
             database.execute(
-                "DELETE FROM account_helpful_votes WHERE reply_id = ? AND account_id = ?", (reply_id, account_id)
+                f"DELETE FROM {table} WHERE {column} = ? AND account_id = ?", (target, account_id)
             )

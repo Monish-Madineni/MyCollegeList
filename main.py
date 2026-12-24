@@ -387,6 +387,7 @@ def read_colleges( session: SessionDep,request: Request,courses: list[str] = For
 def particular_college(
     session: SessionDep, request: Request, inst_code: str, phase: int = 3,
     tab: Literal["cutoffs", "discussions"] = "cutoffs", thread: int | None = None,
+    sort: Literal["new", "top", "active"] = "new",
 ):
     if phase == 1:
         course_table = Courses_phase1
@@ -428,10 +429,11 @@ def particular_college(
         context["account"] = account
         context["google_enabled"] = student_accounts.google_enabled()
         context["discussion_path"] = request.url.path + "?" + request.url.query
+        context["discussion_sort"] = sort
+        account_id = account["id"] if account else None
         if thread is None:
-            context["questions"] = discussions.questions_for(inst_code)
+            context["questions"] = discussions.questions_for(inst_code, account_id, sort)
         else:
-            account_id = account["id"] if account else None
             context["question"], context["replies"] = discussions.read_question(inst_code, thread, account_id)
 
     response = templates.TemplateResponse(
@@ -444,9 +446,11 @@ def particular_college(
     return response
 
 
-def discussion_redirect(inst_code: str, phase: int, thread: int, anchor: str = ""):
-    query = urlencode({"phase": phase, "tab": "discussions", "thread": thread})
-    return RedirectResponse(f"/colleges/{quote(inst_code, safe='')}?{query}{anchor}", status_code=303)
+def discussion_redirect(inst_code: str, phase: int, thread: int | None, anchor: str = "", sort: str = "new"):
+    query = {"phase": phase, "tab": "discussions", "sort": sort}
+    if thread is not None:
+        query["thread"] = thread
+    return RedirectResponse(f"/colleges/{quote(inst_code, safe='')}?{urlencode(query)}{anchor}", status_code=303)
 
 
 @app.post("/colleges/{inst_code}/discussions")
@@ -470,10 +474,28 @@ def create_reply(
     body: Annotated[str, Form(max_length=4000)],
     token: Annotated[str, Form(max_length=64)],
     phase: int = 3,
+    parent_id: Annotated[int | None, Form(gt=0)] = None,
+    sort: Literal["new", "top", "active"] = "new",
 ):
     account = student_accounts.require_account(request, token)
-    reply_id = discussions.add_reply(inst_code, question_id, account, body)
-    return discussion_redirect(inst_code, phase, question_id, f"#reply-{reply_id}")
+    reply_id = discussions.add_reply(inst_code, question_id, account, body, parent_id)
+    return discussion_redirect(inst_code, phase, question_id, f"#reply-{reply_id}", sort)
+
+
+@app.post("/colleges/{inst_code}/discussions/{question_id}/vote")
+def vote_on_discussion(
+    request: Request, inst_code: str, question_id: int,
+    token: Annotated[str, Form(max_length=64)],
+    value: Annotated[int, Form(ge=-1, le=1)],
+    phase: int = 3,
+    sort: Literal["new", "top", "active"] = "new",
+    reply_id: int | None = None,
+    feed: bool = False,
+):
+    account = student_accounts.require_account(request, token)
+    discussions.set_vote(inst_code, question_id, account["id"], value, reply_id)
+    anchor = f"#reply-{reply_id}" if reply_id is not None else (f"#post-{question_id}" if feed else "")
+    return discussion_redirect(inst_code, phase, None if feed else question_id, anchor, sort)
 
 
 @app.post("/colleges/{inst_code}/discussions/{question_id}/replies/{reply_id}/helpful")

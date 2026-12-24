@@ -1,5 +1,19 @@
-{% set discussions_url = '?phase=' ~ selected_phase ~ '&tab=discussions' %}
+{% set feed_url = '?phase=' ~ selected_phase ~ '&tab=discussions' %}
+{% set discussions_url = feed_url ~ '&sort=' ~ discussion_sort %}
 {% set discussion_action = '/colleges/' ~ college.inst_code ~ '/discussions' %}
+{% set action_query = '?phase=' ~ selected_phase ~ '&sort=' ~ discussion_sort %}
+{% macro vote_controls(item, question_id, reply_id=none, feed=false) %}
+  {% if account %}
+    <form class="vote-group" action="{{ discussion_action }}/{{ question_id }}/vote{{ action_query }}{% if reply_id is not none %}&amp;reply_id={{ reply_id }}{% endif %}{% if feed %}&amp;feed=true{% endif %}" method="post" aria-label="Vote on {{ 'reply' if reply_id is not none else 'post' }}">
+      <input type="hidden" name="token" value="{{ account.csrf_token }}">
+      <button type="submit" name="value" value="{{ 0 if item.my_vote == 1 else 1 }}" aria-label="Upvote" aria-pressed="{{ 'true' if item.my_vote == 1 else 'false' }}">↑</button>
+      <span class="vote-count" aria-label="Score {{ item.score }}">{{ item.score }}</span>
+      <button type="submit" name="value" value="{{ 0 if item.my_vote == -1 else -1 }}" aria-label="Downvote" aria-pressed="{{ 'true' if item.my_vote == -1 else 'false' }}">↓</button>
+    </form>
+  {% else %}
+    <span class="vote-score"><span aria-hidden="true">↕</span> {{ item.score }} <span class="visually-hidden">vote score</span></span>
+  {% endif %}
+{% endmacro %}
 <section class="panel discussion-account" aria-label="Discussion account">
   {% if account %}
     <p>Posting as <strong>{{ account.display_name }}</strong></p>
@@ -11,7 +25,7 @@
   {% else %}
     <div>
       <h2>Join the discussion</h2>
-      <p class="muted">Sign in to ask questions, reply, and mark answers helpful.</p>
+      <p class="muted">Sign in to post, reply, and vote.</p>
     </div>
     {% if google_enabled %}
       <a class="button primary" href="/auth/google?{{ {'next_path': discussion_path}|urlencode }}">Continue with Google</a>
@@ -26,6 +40,7 @@
     <p class="post-meta"><strong>{{ question.author }}</strong> · <time datetime="{{ question.created_at[:10] }}">{{ question.created_at[:10] }}</time></p>
     <h2>{{ question.title }}</h2>
     <p class="post-body">{{ question.body }}</p>
+    {{ vote_controls(question, question.id) }}
   </article>
   <div class="discussion-layout{% if not account %} discussion-readonly{% endif %}">
     <section class="panel discussion-list" aria-labelledby="replies-heading">
@@ -35,27 +50,31 @@
         {% if account %}<a class="compose-link" href="#reply-body">Write a reply</a>{% endif %}
       </div>
       {% for reply in replies %}
-      <article class="discussion-reply" id="reply-{{ reply.id }}">
+      <article class="discussion-reply{% if reply.depth %} nested-reply{% endif %}" id="reply-{{ reply.id }}" style="--reply-depth: {{ [reply.depth, 3]|min }}">
         <p class="post-meta"><strong>{{ reply.author }}</strong> · <time datetime="{{ reply.created_at[:10] }}">{{ reply.created_at[:10] }}</time></p>
+        {% if reply.parent_id %}<a class="reply-parent" href="#reply-{{ reply.parent_id }}">In reply to a comment</a>{% endif %}
         <p class="post-body">{{ reply.body }}</p>
+        <div class="reply-actions">
+        {{ vote_controls(reply, question.id, reply.id) }}
         {% if account %}
-        <form action="{{ discussion_action }}/{{ question.id }}/replies/{{ reply.id }}/helpful?phase={{ selected_phase }}" method="post">
-          <input type="hidden" name="token" value="{{ account.csrf_token }}">
-          <input type="hidden" name="helpful" value="{{ 'false' if reply.voted else 'true' }}">
-          <button class="button vote-button" type="submit" aria-pressed="{{ 'true' if reply.voted else 'false' }}">
-            <span aria-hidden="true">↑</span> Helpful <span class="vote-count">{{ reply.helpful_count }}</span>
-          </button>
-        </form>
-        {% else %}
-          <span class="post-meta">{{ reply.helpful_count }} helpful</span>
+        <details class="nested-compose">
+          <summary>Reply</summary>
+          <form class="inline-reply-form" action="{{ discussion_action }}/{{ question.id }}/replies{{ action_query }}" method="post">
+            <input type="hidden" name="token" value="{{ account.csrf_token }}">
+            <input type="hidden" name="parent_id" value="{{ reply.id }}">
+            <label class="field">Reply to {{ reply.author }}<textarea name="body" rows="3" maxlength="4000" required></textarea></label>
+            <button class="button primary" type="submit">Post reply</button>
+          </form>
+        </details>
         {% endif %}
+        </div>
       </article>
       {% else %}
         <div class="empty"><h3>No replies yet</h3><p>Share what you know about this college.</p></div>
       {% endfor %}
     </section>
     {% if account %}
-    <form class="panel discussion-form" aria-labelledby="reply-heading" action="{{ discussion_action }}/{{ question.id }}/replies?phase={{ selected_phase }}" method="post">
+    <form class="panel discussion-form" aria-labelledby="reply-heading" action="{{ discussion_action }}/{{ question.id }}/replies{{ action_query }}" method="post">
       <h2 id="reply-heading">Write a reply</h2>
       <input type="hidden" name="token" value="{{ account.csrf_token }}">
       <label class="field">Your reply<textarea id="reply-body" name="body" rows="5" maxlength="4000" required></textarea></label>
@@ -72,10 +91,16 @@
         <span class="count">{{ questions|length }} {{ 'question' if questions|length == 1 else 'questions' }}</span>
         {% if account %}<a class="compose-link" href="#question-title">Ask a question</a>{% endif %}
       </div>
+      <nav class="feed-sort" aria-label="Sort discussions">
+        {% for value, label in [('new', 'New'), ('top', 'Top'), ('active', 'Active')] %}
+          <a href="{{ feed_url }}&amp;sort={{ value }}"{% if discussion_sort == value %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
       {% if questions %}
       <ul class="thread-list">
         {% for item in questions %}
-        <li>
+        <li class="feed-post" id="post-{{ item.id }}">
+          {{ vote_controls(item, item.id, feed=true) }}
           <a class="thread-link" href="{{ discussions_url }}&amp;thread={{ item.id }}">
             <strong>{{ item.title }}</strong>
             <span class="thread-preview">{{ item.body|truncate(130) }}</span>
