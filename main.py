@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse
 from rapidfuzz import fuzz, process
 import os
 import discussions
+import counselling
 import student_accounts
 from fastapi.staticfiles import StaticFiles
 
@@ -17,8 +18,39 @@ app.include_router(student_accounts.router)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
+
+def page_account(request: Request):
+    if not hasattr(request.state, "account"):
+        request.state.account = student_accounts.current_account(request)
+    return request.state.account
+
+
+def navigation_context(request: Request):
+    path = request.url.path
+    if request.method == "POST":
+        path = "/smart_search/" if path == "/smart_search_results" else "/search/"
+    elif request.url.query:
+        path += "?" + request.url.query
+    return {
+        "account": page_account(request),
+        "google_enabled": student_accounts.google_enabled(),
+        "account_path": path,
+    }
+
+
+@app.middleware("http")
+async def protect_account_pages(request: Request, call_next):
+    response = await call_next(request)
+    if response.headers.get("content-type", "").startswith("text/html"):
+        response.headers.add_vary_header("Cookie")
+        if student_accounts.SESSION_COOKIE in request.cookies:
+            response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 templates = Jinja2Templates(
-    directory=os.path.join(BASE_DIR, "templates")
+    directory=os.path.join(BASE_DIR, "templates"),
+    context_processors=[navigation_context],
 )
 
 course_types=["CSE", "ECE", "EEE", "MEC", "CIV", "INF", "CSM", "CSD", "CSO", "CSC", "CSA", "CSB", "CSG", "CSN", "AIM", "AI", "AID", "CSW", "ECM", "ECI", "EIE", "CHE", "MET", "CME", "MIN", "MTE", "MCT", "MMS", "BME", "BSE", "AGR", "BIO", "PHE", "AUT", "ANE", "DRG", "EVL", "CIC", "CIC", "FDT", "DTD", "PLG", "GEO", "TEX"]
@@ -146,6 +178,7 @@ engine = create_engine(
 SQLModel.metadata.create_all(engine)
 student_accounts.initialize()
 discussions.initialize()
+counselling.initialize()
 def get_session():
     with Session(engine) as session:
         yield session
@@ -383,6 +416,78 @@ def read_colleges( session: SessionDep,request: Request,courses: list[str] = For
         {"request": request, "course_types": course_types, "caste_types": caste_types,"selected_courses":courses,"selected_caste":caste,"selected_gender":gender,"selected_userrank":user_rank,"selected_phase":phase, "results": response }
     )
 
+@app.get("/profile")
+def student_profile(request: Request):
+    account = page_account(request)
+    if account is None:
+        return RedirectResponse("/auth/google?next_path=/profile" if student_accounts.google_enabled() else "/", status_code=303)
+    posts, replies = discussions.profile_activity(account["id"])
+    return templates.TemplateResponse(request, "profile.html", {"posts": posts, "replies": replies})
+
+
+@app.get("/counselling")
+def counselling_page(request: Request, session: SessionDep, list_id: int | None = None,
+                     notice: str = ""):
+    account = page_account(request)
+    if account is None:
+        return RedirectResponse("/auth/google?next_path=/counselling" if student_accounts.google_enabled() else "/", status_code=303)
+    lists = counselling.lists_for(account["id"])
+    selected = next((item for item in lists if item["id"] == list_id), None) if list_id is not None else next(iter(lists), None)
+    if list_id is not None and selected is None:
+        raise HTTPException(404, "Counselling list not found.")
+    codes = counselling.choices_for(account["id"], selected["id"]) if selected else []
+    colleges = session.exec(select(Colleges).order_by(Colleges.inst_name)).all() if selected else []
+    directory = {item.inst_code: item for item in colleges}
+    return templates.TemplateResponse(request, "counselling.html", {
+        "lists": lists, "selected": selected, "codes": codes, "directory": directory, "notice": notice,
+    })
+
+
+def list_redirect(list_id: int, notice: str = "", anchor: str = ""):
+    query = urlencode({"list_id": list_id, "notice": notice})
+    return RedirectResponse(f"/counselling?{query}{anchor}", status_code=303)
+
+
+def valid_college_code(session, code: str):
+    college = session.get(Colleges, code.strip().upper())
+    if college is None:
+        raise HTTPException(404, "College not found.")
+    return college.inst_code
+
+
+@app.post("/counselling")
+def new_list(request: Request, session: SessionDep, token: Annotated[str, Form(max_length=64)],
+             name: Annotated[str, Form(max_length=60)], college: Annotated[str, Form()] = ""):
+    account = student_accounts.require_account(request, token)
+    code = valid_college_code(session, college) if college else None
+    return list_redirect(counselling.create_list(account["id"], name, code), "created")
+
+
+@app.post("/counselling/{list_id}")
+def update_list(request: Request, session: SessionDep, list_id: int,
+                token: Annotated[str, Form(max_length=64)],
+                action: Annotated[Literal["rename", "delete", "add", "up", "down", "move", "remove"], Form()],
+                name: Annotated[str, Form(max_length=60)] = "", college: Annotated[str, Form()] = "",
+                position: Annotated[int | None, Form()] = None):
+    owner = student_accounts.require_account(request, token)["id"]
+    if action == "delete":
+        with counselling.edit_list(owner, list_id) as db:
+            db.execute("DELETE FROM counselling_lists WHERE id = ?", (list_id,))
+        return RedirectResponse("/counselling?notice=deleted", status_code=303)
+    if action == "rename":
+        with counselling.edit_list(owner, list_id) as db:
+            db.execute("UPDATE counselling_lists SET name = ? WHERE id = ?",
+                       (discussions.required_text(name, "a list name"), list_id))
+        return list_redirect(list_id, "renamed")
+    if action == "add":
+        code = valid_college_code(session, college)
+        added = counselling.add_college(owner, list_id, code)
+        return list_redirect(list_id, "added" if added else "duplicate", "#choice-" + quote(code, safe=""))
+    counselling.change_choice(owner, list_id, college, action, position)
+    return list_redirect(list_id, "removed" if action == "remove" else "moved",
+                         "" if action == "remove" else "#choice-" + quote(college, safe=""))
+
+
 @app.get("/colleges/{inst_code}")
 def particular_college(
     session: SessionDep, request: Request, inst_code: str, phase: int = 3,
@@ -422,13 +527,12 @@ def particular_college(
         "branch_fees": branch_fees,
         "college_tab": tab,
     }
+    if college and page_account(request):
+        context["saved_lists"] = counselling.lists_for(page_account(request)["id"], inst_code)
     if tab == "discussions":
         if college is None:
             raise HTTPException(404, "College not found.")
-        account = student_accounts.current_account(request)
-        context["account"] = account
-        context["google_enabled"] = student_accounts.google_enabled()
-        context["discussion_path"] = request.url.path + "?" + request.url.query
+        account = page_account(request)
         context["discussion_sort"] = sort
         account_id = account["id"] if account else None
         if thread is None:

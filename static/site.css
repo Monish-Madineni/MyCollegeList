@@ -50,7 +50,67 @@ button, input, select { font: inherit; }
 .wrap { width: min(1180px, calc(100% - 3rem)); margin-inline: auto; }
 main { min-height: 65vh; }
 .topbar { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--line); background: var(--paper); }
-.header-inner { display: grid; grid-template-columns: auto minmax(0, 26rem) auto auto; align-items: center; justify-content: space-between; gap: .5rem clamp(.75rem, 2vw, 1.5rem); min-height: 76px; }
+.header-inner { display: grid; grid-template-columns: auto minmax(0, 26rem) auto auto auto; align-items: center; justify-content: space-between; gap: .5rem clamp(.75rem, 2vw, 1.5rem); min-height: 76px; }
+.account-menu { position: relative; justify-self: end; }
+.account-menu summary { display: flex; align-items: center; gap: .45rem; list-style: none; cursor: pointer; font-size: .9rem; font-weight: 700; }
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-avatar { display: grid; place-items: center; width: 38px; height: 38px; background: var(--lime); color: #161c18; border-radius: 50%; font-size: 1rem; }
+.account-popover { position: absolute; right: 0; top: calc(100% + .65rem); z-index: 5; width: min(15rem, 85vw); padding: .4rem; border-radius: .9rem; border: 1px solid var(--line); background: var(--white); box-shadow: 0 12px 30px #0002; }
+.account-popover strong, .account-popover a, .account-popover button { display: block; padding: .65rem .85rem; overflow-wrap: anywhere; }
+.account-popover strong { border-bottom: 1px solid var(--line); margin-bottom: .25rem; }
+.account-popover a, .account-popover button { width: 100%; text-align: left; background: transparent; border: 0; border-radius: .5rem; text-decoration: none; color: var(--ink); font-weight: 600; cursor: pointer; }
+.account-popover a:hover, .account-popover button:hover { background: var(--soft); }
+.profile-activity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1rem; }
+.profile-activity .muted { padding: 1rem 1.25rem; }
+.profile-activity .thread-link + .thread-link { border-top: 1px solid var(--line); }
+.lists-link, .save-college { margin-top: 1rem; }
+.save-college summary { list-style: none; }
+.save-college summary::-webkit-details-marker { display: none; }
+.button.add-to-list { position: relative; width: 46px; height: 46px; padding: 0; font-size: 1.55rem; line-height: 1; }
+.add-to-list:is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  position: absolute;
+  z-index: 3;
+  bottom: calc(100% + .5rem);
+  right: 0;
+  padding: .45rem .7rem;
+  border-radius: .5rem;
+  background: var(--ink);
+  color: var(--paper);
+  font: 700 .85rem/1.3 var(--body);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.save-college summary.add-to-list::after { left: 0; right: auto; }
+.list-options { padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.save-college .list-options { margin-top: .75rem; max-width: 36rem; }
+.list-row { display: flex; gap: .65rem; align-items: end; justify-content: space-between; flex-wrap: wrap; padding: .65rem 0; }
+.list-row .field { flex: 1 1 11rem; min-width: 0; }
+.list-row + .list-row { border-top: 1px solid var(--line); }
+.list-select { align-items: center; text-decoration: none; }
+.list-select[aria-current], .list-select:hover { color: var(--accent); text-decoration: underline; }
+.list-create { display: grid; gap: .65rem; margin-top: 1rem; }
+.list-notice { margin-bottom: 1rem; padding: .7rem 1rem; border-radius: .7rem; color: var(--accent); background: var(--soft); }
+.preference-panel { min-width: 0; overflow-wrap: anywhere; }
+.preference-panel .add-choice { padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
+.list-edit summary { color: var(--accent); cursor: pointer; font-weight: 700; }
+.list-edit[open] { flex-basis: 100%; }
+.preference-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .7rem; align-items: center; padding: 1rem; }
+.preference-row:target { background: var(--row-hover); }
+.preference-row a { text-decoration: none; }
+.preference-row a:hover { text-decoration: underline; }
+.preference-actions { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.preference-actions input[type=number] { min-width: 0; width: 4.6rem; min-height: 40px; padding: .35rem; }
+.preference-actions .button { min-width: 40px; min-height: 40px; }
+.preference-actions .button:disabled { opacity: .4; cursor: default; }
+@media (max-width: 1050px) {
+  .preference-row { grid-template-columns: auto minmax(0, 1fr); }
+  .preference-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 800px) {
+  .search-layout.preference-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.button.header-login { min-height: 40px; padding: .45rem .85rem; font-size: .9rem; white-space: nowrap; }
 .brand { display: inline-flex; align-items: center; gap: .55rem; text-decoration: none; font-size: 1.26rem; font-weight: 700; letter-spacing: -.07em; }
 .brand-icon { display: flex; align-items: end; gap: 2px; padding: 8px; border-radius: 9px; width: 30px; height: 30px; background: #234532; }
 .brand-icon i { width: 3px; border-radius: 2px; background: var(--lime); height: 45%; }
@@ -202,14 +262,19 @@ thead { background: var(--soft); }
 .footer a { font-weight: 700; text-decoration: none; }
 .visually-hidden, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip:focus { position: fixed; z-index: 11; top: .5rem; left: .5rem; background: var(--white); padding: .5rem; }
-@media (max-width: 850px) {
+@media (max-width: 950px) {
   html { scroll-padding-top: 11rem; }
   .header-inner { grid-template-columns: minmax(0, 1fr) auto; padding: .65rem 0; }
-  .header-inner > .brand, .header-inner > .lookup-form { grid-column: 1 / -1; }
+  .header-inner > .brand { grid-column: 1; grid-row: 1; justify-self: start; }
+  .header-inner > .lookup-form { grid-column: 1 / -1; grid-row: 2; }
+  .header-inner > .header-login, .header-inner > .account-menu { grid-column: 2; grid-row: 1; justify-self: end; }
+  .header-inner .theme-toggle { justify-self: end; }
+  .account-label { display: none; }
   .header-inner nav { margin-left: -.5rem; }
   .header-inner nav a { padding-inline: .5rem; }
 }
 @media (max-width: 700px) {
+  .profile-activity { grid-template-columns: 1fr; }
   .wrap { width: calc(100% - 2rem); }
   .hero { min-height: 0; margin-top: 1rem; }
   .hero-copy { padding-block: 2.6rem; }

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}My profile | MyCollegeList{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <p class="eyebrow">My profile</p>
+  <h1>{{ account.display_name }}</h1>
+  <a class="button primary lists-link" href="/counselling">My lists</a>
+</header>
+<div class="profile-activity">
+  {% for heading, items in [('Recent questions', posts), ('Recent replies', replies)] %}
+  <section class="panel">
+    <div class="results-head"><h2>{{ heading }}</h2></div>
+    {% for item in items %}
+      <a class="thread-link" href="/colleges/{{ item.college|urlencode }}?tab=discussions&amp;thread={{ item.question_id|default(item.id) }}{% if item.question_id %}#reply-{{ item.id }}{% endif %}">
+        <span class="post-meta">{{ item.college }} · {{ item.created_at[:10] }}</span>
+        <strong>{{ item.title }}</strong>
+        {% if item.body %}<span class="thread-preview">{{ item.body|truncate(150) }}</span>{% endif %}
+      </a>
+    {% else %}
+      <p class="muted">No {{ 'replies' if heading == 'Recent replies' else 'questions' }} yet.</p>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -127,6 +127,20 @@ def questions_for(college: str, account_id: int | None = None, sort: str = "new"
         """, (account_id, college)).fetchall()
 
 
+def profile_activity(account_id: int):
+    with connection() as database:
+        posts = database.execute("""
+            SELECT id, title, college, created_at FROM questions
+            WHERE account_id = ? ORDER BY id DESC LIMIT 10
+        """, (account_id,)).fetchall()
+        replies = database.execute("""
+            SELECT r.id, r.question_id, r.body, r.created_at, q.title, q.college
+            FROM replies r JOIN questions q ON q.id = r.question_id
+            WHERE r.account_id = ? ORDER BY r.id DESC LIMIT 10
+        """, (account_id,)).fetchall()
+        return posts, replies
+
+
 def require_question(database, college: str, question_id: int, account_id: int | None = None):
     question = database.execute(
         f"SELECT q.*, {POST_VOTES} FROM questions q WHERE q.id = ? AND q.college = ?",

@@ -1,3 +1,22 @@
+document.querySelectorAll("[data-delete-list]").forEach((form) => {
+  form.addEventListener("submit", (event) => {
+    if (!window.confirm("Delete this list and all its preferences?")) event.preventDefault();
+  });
+});
+
+const accountMenu = document.querySelector(".account-menu");
+if (accountMenu) {
+  document.addEventListener("click", (event) => {
+    if (!accountMenu.contains(event.target)) accountMenu.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && accountMenu.open) {
+      accountMenu.open = false;
+      accountMenu.querySelector("summary").focus();
+    }
+  });
+}
+
 const themeToggle = document.querySelector("[data-theme-toggle]");
 
 if (themeToggle) {

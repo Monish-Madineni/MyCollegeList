@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}My lists | MyCollegeList{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <p class="eyebrow">My profile</p>
+  <h1>My lists</h1>
+</header>
+{% set notices = {'created': 'List created.', 'renamed': 'List renamed.', 'deleted': 'List deleted.', 'added': 'College added.', 'duplicate': 'This college is already on your list.', 'removed': 'College removed.', 'moved': 'Preference order updated.'} %}
+{% if notice in notices %}<p class="list-notice" role="status">{{ notices[notice] }}</p>{% endif %}
+<div class="search-layout preference-layout">
+  <aside class="panel list-options">
+    <h2>Saved lists</h2>
+    {% for item in lists %}
+      <a class="list-row list-select" href="?list_id={{ item.id }}" {% if item.id == selected.id %}aria-current="page"{% endif %}>
+        <strong>{{ item.name }}</strong><span class="count">{{ item.total }}</span>
+      </a>
+    {% endfor %}
+    <form class="list-create" action="/counselling" method="post">
+      <input type="hidden" name="token" value="{{ account.csrf_token }}">
+      <label class="field">New list name<input name="name" maxlength="60" placeholder="My preferences" pattern=".*\S.*" required></label>
+      <button class="button primary" type="submit">Create list</button>
+    </form>
+  </aside>
+  {% if selected %}
+  {% set action = '/counselling/' ~ selected.id %}
+  <section class="panel preference-panel">
+    <div class="results-head">
+      <h2>{{ selected.name }}</h2>
+      <details class="list-edit">
+        <summary>Edit list</summary>
+        <form class="list-row" method="post" action="{{ action }}">
+          <input type="hidden" name="token" value="{{ account.csrf_token }}">
+          <label class="field">List name<input name="name" value="{{ selected.name }}" maxlength="60" pattern=".*\S.*" required></label>
+          <button class="button vote-button" name="action" value="rename">Rename</button>
+        </form>
+        <form action="{{ action }}" method="post" data-delete-list>
+          <input type="hidden" name="token" value="{{ account.csrf_token }}">
+          <button class="button vote-button" name="action" value="delete">Delete list</button>
+        </form>
+      </details>
+    </div>
+    <form action="{{ action }}" method="post" class="list-row add-choice">
+      <input type="hidden" name="token" value="{{ account.csrf_token }}">
+      <label class="field">Add a college
+        <select name="college" required>
+          <option value="">Choose a college</option>
+          {% for code, college in directory.items() %}
+            {% if code not in codes %}<option value="{{ code }}">{{ code }} · {{ college.inst_name }}</option>{% endif %}
+          {% endfor %}
+        </select>
+      </label>
+      <button class="button primary add-to-list" name="action" value="add" aria-label="Add to list">+</button>
+    </form>
+    {% if codes %}
+    <ol class="result-list">
+      {% for code in codes %}
+      <li class="preference-row" id="choice-{{ code }}">
+        <span class="count">#{{ loop.index }}</span>
+        <a class="result-text" href="/colleges/{{ code|urlencode }}">
+          <strong>{{ directory[code].inst_name if code in directory else code }}</strong>
+          <span class="muted">{{ code }}{% if code in directory %} · {{ directory[code].place }}{% endif %}</span>
+        </a>
+        <form class="preference-actions" action="{{ action }}" method="post">
+          <input type="hidden" name="token" value="{{ account.csrf_token }}">
+          <input type="hidden" name="college" value="{{ code }}">
+          {% if codes|length > 2 %}
+            <input type="number" name="position" min="1" max="{{ codes|length }}" value="{{ loop.index }}" aria-label="Preference number for {{ code }}" required>
+            <button class="button vote-button" name="action" value="move">Move</button>
+          {% endif %}
+          <button class="button vote-button" name="action" value="up" aria-label="Move {{ code }} up" {% if loop.first %}disabled{% endif %}>↑</button>
+          <button class="button vote-button" name="action" value="down" aria-label="Move {{ code }} down" {% if loop.last %}disabled{% endif %}>↓</button>
+          <button class="button vote-button" name="action" value="remove" aria-label="Remove {{ code }}">Remove</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+      <div class="empty"><h3>Your list is empty</h3><p>Choose a college above or add one from its college page.</p></div>
+    {% endif %}
+  </section>
+  {% else %}
+    <div class="panel empty"><h2>Create your first list</h2><p>Put your preferred college first. You can change the order anytime.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

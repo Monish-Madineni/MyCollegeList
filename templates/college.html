@@ -13,6 +13,37 @@
       <div><dt>Fee per branch</dt><dd>₹{{ '{:,}'.format(college_fee) }}</dd></div>
     {% endif %}
   </dl>
+  {% if account %}
+    <details class="save-college">
+      {% if saved_lists|selectattr('saved_position')|first %}
+        <summary class="button primary">Manage lists</summary>
+      {% else %}
+        <summary class="button primary add-to-list" aria-label="Add to list">+</summary>
+      {% endif %}
+      <div class="panel list-options">
+        {% for item in saved_lists %}
+        <form class="list-row" method="post" action="/counselling/{{ item.id }}">
+          <a href="/counselling?list_id={{ item.id }}">{{ item.name }}</a>
+          {% if item.saved_position %}
+            <span class="count">Saved · #{{ item.saved_position }}</span>
+          {% else %}
+            <input type="hidden" name="token" value="{{ account.csrf_token }}">
+            <input type="hidden" name="college" value="{{ college.inst_code }}">
+            <button type="submit" class="button vote-button add-to-list" name="action" value="add" aria-label="Add to list">+</button>
+          {% endif %}
+        </form>
+        {% endfor %}
+        <form class="list-row" method="post" action="/counselling">
+          <input type="hidden" name="token" value="{{ account.csrf_token }}">
+          <input type="hidden" name="college" value="{{ college.inst_code }}">
+          <label class="field">New list name<input name="name" placeholder="My preferences" maxlength="60" pattern=".*\S.*" required></label>
+          <button class="button primary" type="submit">Create and add</button>
+        </form>
+      </div>
+    </details>
+  {% elif google_enabled %}
+    <a class="button primary lists-link" href="/auth/google?{{ {'next_path': account_path}|urlencode }}">Sign in to save college</a>
+  {% endif %}
   {% endif %}
 </header>
 {% if college %}

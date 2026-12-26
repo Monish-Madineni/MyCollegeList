@@ -92,9 +92,9 @@ def current_account(request: Request):
 def require_account(request: Request, token: str):
     account = current_account(request)
     if account is None:
-        raise HTTPException(401, "Sign in with Google to participate in discussions.")
+        raise HTTPException(401, "Sign in with Google to continue.")
     if not token.isascii() or not secrets.compare_digest(account["csrf_token"], token):
-        raise HTTPException(403, "Reload the discussion page and try again.")
+        raise HTTPException(403, "Reload the page and try again.")
     return account
 
 

@@ -42,6 +42,26 @@
         <span class="theme-icon" aria-hidden="true">☾</span>
         <span class="theme-label" aria-hidden="true">Dark</span>
       </button>
+      {% if account %}
+      <details class="account-menu">
+        <summary aria-label="Profile for {{ account.display_name }}">
+          <span class="account-avatar" aria-hidden="true">{{ account.display_name[:1]|upper }}</span>
+          <span class="account-label">Profile</span><span aria-hidden="true">▾</span>
+        </summary>
+        <div class="account-popover">
+          <strong>{{ account.display_name }}</strong>
+          <a href="/profile">My profile</a>
+          <a href="/counselling">My lists</a>
+          <form action="/auth/logout" method="post">
+            <input type="hidden" name="token" value="{{ account.csrf_token }}">
+            <input type="hidden" name="next_path" value="{{ '/' if request.url.path in ['/profile', '/counselling'] else account_path }}">
+            <button type="submit">Sign out</button>
+          </form>
+        </div>
+      </details>
+      {% elif google_enabled %}
+      <a class="button primary header-login" href="/auth/google?{{ {'next_path': account_path}|urlencode }}">Sign in</a>
+      {% endif %}
     </div>
   </header>
   <main id="main" class="wrap">{% block content %}{% endblock %}</main>

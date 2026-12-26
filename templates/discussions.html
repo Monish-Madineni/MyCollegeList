@@ -14,26 +14,19 @@
     <span class="vote-score"><span aria-hidden="true">↕</span> {{ item.score }} <span class="visually-hidden">vote score</span></span>
   {% endif %}
 {% endmacro %}
+{% if not account %}
 <section class="panel discussion-account" aria-label="Discussion account">
-  {% if account %}
-    <p>Posting as <strong>{{ account.display_name }}</strong></p>
-    <form action="/auth/logout" method="post">
-      <input type="hidden" name="token" value="{{ account.csrf_token }}">
-      <input type="hidden" name="next_path" value="{{ discussion_path }}">
-      <button class="button vote-button" type="submit">Sign out</button>
-    </form>
-  {% else %}
     <div>
       <h2>Join the discussion</h2>
       <p class="muted">Sign in to post, reply, and vote.</p>
     </div>
     {% if google_enabled %}
-      <a class="button primary" href="/auth/google?{{ {'next_path': discussion_path}|urlencode }}">Continue with Google</a>
+      <a class="button primary" href="/auth/google?{{ {'next_path': account_path}|urlencode }}">Continue with Google</a>
     {% else %}
       <span class="count">Google sign-in setup pending</span>
     {% endif %}
-  {% endif %}
 </section>
+{% endif %}
 {% if question %}
   <a class="discussion-back" href="{{ discussions_url }}">← All discussions</a>
   <article class="panel discussion-question">
