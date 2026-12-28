@@ -1,6 +1,7 @@
 {% extends "base.html" %}
-{% block title %}{{ question.title if question else (college.inst_name if college else 'College cutoffs') }} | MyCollegeList{% endblock %}
+{% block title %}{{ 'Discussions · ' if college_tab == 'discussions' else '' }}{{ question.title if question else (college.inst_name if college else 'College cutoffs') }} | MyCollegeList{% endblock %}
 {% block content %}
+{% if back %}<a class="discussion-back" href="{{ back }}#results">← Back to results</a>{% endif %}
 <header class="page-intro profile">
   <p class="eyebrow">{{ college.inst_code if college else 'TG EAPCET' }}</p>
   <h1>{{ college.inst_name if college else 'College cutoffs' }}</h1>
@@ -10,11 +11,11 @@
       {% if value %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endif %}
     {% endfor %}
     {% if college_fee is not none %}
-      <div><dt>Fee per branch</dt><dd>₹{{ '{:,}'.format(college_fee) }}</dd></div>
+      <div><dt>Final record fee</dt><dd>₹{{ '{:,}'.format(college_fee) }}</dd></div>
     {% endif %}
   </dl>
   {% if account %}
-    <details class="save-college">
+    <details class="save-college" id="save" {% if request.query_params.get('save') %}open{% endif %}>
       {% if saved_lists|selectattr('saved_position')|first %}
         <summary class="button primary">Manage lists</summary>
       {% else %}
@@ -42,14 +43,14 @@
       </div>
     </details>
   {% elif google_enabled %}
-    <a class="button primary lists-link" href="/auth/google?{{ {'next_path': account_path}|urlencode }}">Sign in to save college</a>
+    <a id="save" class="button primary lists-link" href="/auth/google?{{ {'next_path': account_path}|urlencode }}">Sign in to save college</a>
   {% endif %}
   {% endif %}
 </header>
 {% if college %}
 <nav class="college-tabs" aria-label="College sections">
-  <a href="?phase={{ selected_phase }}" {% if college_tab == 'cutoffs' %}aria-current="page"{% endif %}>Cutoffs</a>
-  <a href="?phase={{ selected_phase }}&amp;tab=discussions" {% if college_tab == 'discussions' %}aria-current="page"{% endif %}>Discussions</a>
+  <a href="?phase={{ selected_phase }}{% if back %}&amp;{{ {'branch':branch,'category':category,'seat':seat,'back':back}|urlencode }}{% endif %}" {% if college_tab == 'cutoffs' %}aria-current="page"{% endif %}>Cutoffs</a>
+  <a href="?phase={{ selected_phase }}&amp;tab=discussions{% if back %}&amp;{{ {'branch':branch,'category':category,'seat':seat,'back':back}|urlencode }}{% endif %}" {% if college_tab == 'discussions' %}aria-current="page"{% endif %}>Discussions</a>
 </nav>
 {% endif %}
 {% if college_tab == 'discussions' %}
@@ -60,26 +61,31 @@
     <h2 id="branch-heading">Branch cutoffs</h2>
     <nav class="phases" aria-label="Counselling phase">
       {% for value, label in [(1, 'Phase 1'), (2, 'Phase 2'), (3, 'Final')] %}
-        <a href="?phase={{ value }}" {% if selected_phase == value %}aria-current="page"{% endif %}>{{ label }}</a>
+        <a href="?phase={{ value }}{% if back %}&amp;{{ {'branch':branch,'category':category,'seat':seat,'back':back}|urlencode }}{% endif %}" {% if selected_phase == value %}aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
   </div>
+  <div class="tools">
+    <strong>{{ phases[selected_phase] }}</strong>
+    <p>Historical ranks do not guarantee admission. A dash means unavailable. Fees come from the Final table. <a href="/about#data">Data notes</a></p>
+    {% if results|length > 1 %}<label class="field">Find a branch<input type="search" data-course-search placeholder="Branch name or code"></label><p hidden data-none role="status">No matching branches.</p>{% endif %}
+  </div>
   {% for course in results %}
   {% set fee = branch_fees.get(course.branch_code) %}
-  <details class="course">
+  <details class="course" id="branch-{{ course.branch_code }}" {% if course.branch_code == branch %}open{% elif not branch and loop.first %}open{% endif %}>
     <summary>
       <span class="code">{{ course.branch_code }}</span>
-      <strong>{{ course.branch_name }}</strong>
+      <strong>{{ course.branch_name|title }}</strong>
       {% if college_fee is none and fee is not none %}
         <span class="fee"><span class="visually-hidden">Branch fee </span>₹{{ '{:,}'.format(fee) }}</span>
       {% endif %}
     </summary>
     <table>
-      <caption class="visually-hidden">Closing ranks for {{ course.branch_name }}</caption>
+      <caption class="visually-hidden">Closing ranks for {{ course.branch_name|title }}</caption>
       <thead><tr><th scope="col">Category</th><th scope="col">Boys</th><th scope="col">Girls</th></tr></thead>
       <tbody>
         {% for label, boys, girls in [('OC', course.ocb, course.ocg), ('BC-A', course.bc_ab, course.bc_ag), ('BC-B', course.bc_bb, course.bc_bg), ('BC-C', course.bc_cb, course.bc_cg), ('BC-D', course.bc_db, course.bc_dg), ('BC-E', course.bc_eb, course.bc_eg), ('SC', course.scb, course.scg), ('ST', course.stb, course.stg), ('EWS', course.ewsb, course.ewsg)] %}
-          <tr><th scope="row">{{ label }}</th><td>{{ '{:,}'.format(boys) if boys is not none else '—' }}</td><td>{{ '{:,}'.format(girls) if girls is not none else '—' }}</td></tr>
+          <tr><th scope="row">{{ 'SC-I' if label == 'SC' and selected_phase != 3 else label }}</th><td {% if label==category and seat=='BOY' and course.branch_code==branch %}class="chosen"{% endif %}>{{ '{:,}'.format(boys) if boys is not none else '—' }}</td><td {% if label==category and seat=='GIRL' and course.branch_code==branch %}class="chosen"{% endif %}>{{ '{:,}'.format(girls) if girls is not none else '—' }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

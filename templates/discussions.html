@@ -7,7 +7,7 @@
     <form class="vote-group" action="{{ discussion_action }}/{{ question_id }}/vote{{ action_query }}{% if reply_id is not none %}&amp;reply_id={{ reply_id }}{% endif %}{% if feed %}&amp;feed=true{% endif %}" method="post" aria-label="Vote on {{ 'reply' if reply_id is not none else 'post' }}">
       <input type="hidden" name="token" value="{{ account.csrf_token }}">
       <button type="submit" name="value" value="{{ 0 if item.my_vote == 1 else 1 }}" aria-label="Upvote" aria-pressed="{{ 'true' if item.my_vote == 1 else 'false' }}">↑</button>
-      <span class="vote-count" aria-label="Score {{ item.score }}">{{ item.score }}</span>
+      <span class="vote-count" role="status" aria-label="Score {{ item.score }}">{{ item.score }}</span>
       <button type="submit" name="value" value="{{ 0 if item.my_vote == -1 else -1 }}" aria-label="Downvote" aria-pressed="{{ 'true' if item.my_vote == -1 else 'false' }}">↓</button>
     </form>
   {% else %}
@@ -43,15 +43,15 @@
         {% if account %}<a class="compose-link" href="#reply-body">Write a reply</a>{% endif %}
       </div>
       {% for reply in replies %}
-      <article class="discussion-reply{% if reply.depth %} nested-reply{% endif %}" id="reply-{{ reply.id }}" style="--reply-depth: {{ [reply.depth, 3]|min }}">
+      <article aria-label="Reply by {{ reply.author }}, level {{ reply.depth + 1 }}" class="discussion-reply{% if reply.depth %} nested-reply{% endif %}" id="reply-{{ reply.id }}" style="--reply-depth: {{ [reply.depth, 3]|min }}">
         <p class="post-meta"><strong>{{ reply.author }}</strong> · <time datetime="{{ reply.created_at[:10] }}">{{ reply.created_at[:10] }}</time></p>
-        {% if reply.parent_id %}<a class="reply-parent" href="#reply-{{ reply.parent_id }}">In reply to a comment</a>{% endif %}
+        {% if reply.parent_id %}<a class="reply-parent" href="#reply-{{ reply.parent_id }}">View parent reply #{{ reply.parent_id }}</a>{% endif %}
         <p class="post-body">{{ reply.body }}</p>
         <div class="reply-actions">
         {{ vote_controls(reply, question.id, reply.id) }}
         {% if account %}
         <details class="nested-compose">
-          <summary>Reply</summary>
+          <summary>Reply<span class="visually-hidden"> to {{ reply.author }}</span></summary>
           <form class="inline-reply-form" action="{{ discussion_action }}/{{ question.id }}/replies{{ action_query }}" method="post">
             <input type="hidden" name="token" value="{{ account.csrf_token }}">
             <input type="hidden" name="parent_id" value="{{ reply.id }}">
@@ -103,7 +103,7 @@
         {% endfor %}
       </ul>
       {% else %}
-        <div class="empty"><h3>No questions yet</h3><p>Start the conversation about this college.</p></div>
+        <div class="empty"><h3>No questions yet</h3><p>Ask about a branch, commuting to campus or the counselling process.</p></div>
       {% endif %}
     </section>
     {% if account %}

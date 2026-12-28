@@ -5,9 +5,9 @@
   <div class="hero-copy">
     <p class="eyebrow">TG EAPCET · Telangana</p>
     <h1>Find your<br>next <em>campus.</em></h1>
-    <p>Explore engineering colleges, compare counselling cutoffs, and see where your rank could take you.</p>
+    <p>Compare your TG EAPCET rank with past cutoffs at Telangana engineering colleges.</p>
     <div class="hero-actions">
-      <a class="button primary" href="/smart_search/">Find colleges by rank <span aria-hidden="true">↗</span></a>
+      <a class="button primary" href="/smart_search/">Find colleges by rank</a>
       <a class="button outline" href="/search/">Browse cutoffs</a>
     </div>
   </div>
@@ -18,4 +18,10 @@
     <div class="art-dot"></div>
   </div>
 </section>
+<section class="steps" aria-label="Plan your preferences">
+  <a href="/search/"><span class="eyebrow">01 / Explore</span><h2>Compare cutoffs</h2><p>Browse {{ branch_count }} branches across {{ total }} colleges in the directory.</p></a>
+  <a href="#college-name"><span class="eyebrow">02 / Discuss</span><h2>Ask students</h2><p>Find a college and open Discussions to read questions or sign in to reply.</p></a>
+  <a href="{{ '/counselling' if account or google_enabled else '/about#privacy' }}"><span class="eyebrow">03 / Organize</span><h2>My lists</h2><p>Save colleges and put your private preferences in order for counselling.</p></a>
+</section>
+<p class="note">Historical closing ranks do not guarantee admission. <a href="/about#data">Check years and coverage</a></p>
 {% endblock %}

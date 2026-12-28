@@ -4,6 +4,7 @@
 <header class="page-intro">
   <p class="eyebrow">My profile</p>
   <h1>My lists</h1>
+  <p>Private college preferences. Put your first choice at the top.</p>
 </header>
 {% set notices = {'created': 'List created.', 'renamed': 'List renamed.', 'deleted': 'List deleted.', 'added': 'College added.', 'duplicate': 'This college is already on your list.', 'removed': 'College removed.', 'moved': 'Preference order updated.'} %}
 {% if notice in notices %}<p class="list-notice" role="status">{{ notices[notice] }}</p>{% endif %}
@@ -52,6 +53,7 @@
       <button class="button primary add-to-list" name="action" value="add" aria-label="Add to list">+</button>
     </form>
     {% if codes %}
+    <div class="tools split"><strong>{{ codes|length }} saved</strong><a href="#last-choice">Jump to last</a></div>
     <ol class="result-list">
       {% for code in codes %}
       <li class="preference-row" id="choice-{{ code }}">
@@ -69,11 +71,11 @@
           {% endif %}
           <button class="button vote-button" name="action" value="up" aria-label="Move {{ code }} up" {% if loop.first %}disabled{% endif %}>↑</button>
           <button class="button vote-button" name="action" value="down" aria-label="Move {{ code }} down" {% if loop.last %}disabled{% endif %}>↓</button>
-          <button class="button vote-button" name="action" value="remove" aria-label="Remove {{ code }}">Remove</button>
+          <button class="button vote-button" name="action" value="remove" data-remove aria-label="Remove {{ code }}">Remove</button>
         </form>
       </li>
       {% endfor %}
-    </ol>
+    </ol><div class="tools" id="last-choice"><a href="#main">Back to lists</a></div>
     {% else %}
       <div class="empty"><h3>Your list is empty</h3><p>Choose a college above or add one from its college page.</p></div>
     {% endif %}

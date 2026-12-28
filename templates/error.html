@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Error {{ status }} | MyCollegeList{% endblock %}
+{% block content %}
+<section class="page-intro reading">
+  <p class="eyebrow">Error {{ status }}</p>
+  <h1>{{ 'Page not found' if status == 404 else 'We couldn’t complete that request' }}</h1>
+  <p role="alert">{{ 'Check the address or search for a college above.' if message == 'Not Found' else message }}</p>
+  <a class="button primary lists-link" href="/">Return home</a>
+</section>
+{% endblock %}

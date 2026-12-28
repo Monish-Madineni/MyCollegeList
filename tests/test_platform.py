@@ -1,0 +1,176 @@
+"""Run from the project root in a fresh Python process."""
+import csv
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlsplit, parse_qs
+import xml.etree.ElementTree as ET
+
+from fastapi.testclient import TestClient
+
+sandbox = tempfile.TemporaryDirectory()
+os.environ.update(DATABASE_URL="", MCL_DISCUSSIONS_DB=sandbox.name + "/qa.db",
+                  GOOGLE_CLIENT_ID="demo", GOOGLE_CLIENT_SECRET="demo",
+                  GOOGLE_REDIRECT_URI="https://testserver/auth/google/callback")
+import main
+import student_accounts as auth
+
+
+class Snapshot(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect("file:database.db?mode=ro", uri=True)
+        self.addCleanup(self.db.close)
+
+    def test_coverage_and_ranks(self):
+        colleges = {row[0] for row in self.db.execute("select inst_code from colleges")}
+        self.assertEqual(len(colleges), 159)
+        codes = set()
+        for table, total, missing, blanks, source in [
+            ("courses_phase1", 942, 35, 810, "First"),
+            ("courses_phase2", 960, 40, 801, "Second"),
+            ("courses", 961, 0, 828, None)
+        ]:
+            rows = [r for r in self.db.execute(f"select * from {table}") if r[0] and r[1]]
+            ranks = {r[:2]: r[3:21] for r in rows}
+            self.assertEqual(len(rows), len(ranks), table)
+            self.assertEqual(len(rows), total)
+            self.assertEqual(sum(r[0] not in colleges for r in rows), missing)
+            self.assertEqual(sum(x is None for values in ranks.values() for x in values), blanks)
+            codes.update(r[1] for r in rows)
+            if source:
+                with Path(f"TGEAPCET_2025_LASTRANKS_{source}Phase.csv").open(encoding="utf-8-sig", newline="") as stream:
+                    reader = csv.reader(stream)
+                    self.assertEqual(next(reader)[15], "SC_I BOYS")
+                    valid = [r for r in reader if len(r) >= 21 and r[0] and r[1]]
+                    self.assertEqual(len(valid), total)
+                    self.assertEqual({tuple(r[:2]): tuple(None if x in ("NA", "") else int(x)
+                                                         for x in r[3:21]) for r in valid}, ranks)
+        self.assertEqual(codes, set(main.branches()))
+        self.assertTrue({"ETM", "CSI", "MMT"} <= codes)
+
+    def test_fee_variation(self):
+        rows = self.db.execute("select inst_code from courses group by inst_code having min(fee) != max(fee)")
+        self.assertEqual({r[0] for r in rows}, {"JNTH", "JNTM", "JNTS", "KUWL", "OUCE"})
+
+
+class Platform(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(main.app, base_url="https://testserver", raise_server_exceptions=False)
+
+    def login(self, subject="student"):
+        session = auth.create_session(subject, "Test")
+        self.client.cookies.set(auth.SESSION_COOKIE, session)
+        with auth.connection() as db:
+            return db.execute("SELECT csrf_token FROM account_sessions WHERE token_hash=?",
+                              (auth.session_hash(session),)).fetchone()[0]
+
+    def test_rank_order(self):
+        with main.Session(main.engine) as db:
+            rows = main.db_querying(db, main.CollegeFilter(courses=["CSE"], caste="ocb",
+                                   lower_rank=15000, upper_rank=112345678, phase=3))
+        ranks = [row["last_rank"] for row in rows]
+        self.assertEqual(len(rows), 120)
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertEqual(sum(rank < 15000 for rank in ranks), 5)
+        path = "/smart_search_results?courses=CSE&user_rank=15000"
+        r = self.client.get(path)
+        self.assertEqual(r.text.count('class="match-row"'), 20)
+        self.assertIn("Page 2 of 6", self.client.get(path+"&page=2").text)
+        self.assertIn("No matching cutoffs", self.client.get(path+"&match=zzzzzzzzzz").text)
+        self.assertIn("120 results", self.client.post("/smart_search_results", data={"user_rank":15000}).text)
+
+    def test_each_phase(self):
+        with main.Session(main.engine) as db:
+            for phase, table in enumerate(["courses_phase1", "courses_phase2", "courses"], 1):
+                for column in ("ocb", "bc_ag", "scg", "ewsb"):
+                    actual = main.db_querying(db, main.CollegeFilter(
+                        caste=column, phase=phase, lower_rank=15000, upper_rank=main.FINDER_LIMIT))
+                    sql = f"select {column} from {table} join colleges using(inst_code) where {column} is not null"
+                    if column.endswith("b"):
+                        sql += " and coed='COED'"
+                    values = sorted(r[0] for r in db.connection().exec_driver_sql(sql))
+                    expected = [x for x in values if x < 15000][-5:] + [x for x in values if x >= 15000]
+                    self.assertEqual([row["last_rank"] for row in actual], expected)
+
+    def test_validation(self):
+        for query in ["phase=4", "courses=bad", "gender=X", "caste=x", "lower_rank=20&upper_rank=10"]:
+            self.assertEqual(self.client.get("/search_results?courses=CSE&"+query).status_code, 422)
+        self.assertEqual(self.client.get("/smart_search_results?courses=CSE&user_rank=-2").status_code,422)
+        self.assertEqual(self.client.get("/college_suggestions?q=aarm").json()["results"][0]["inst_code"],"AARM")
+
+    def test_errors_and_metadata(self):
+        headers = {"Accept":"text/html"}
+        self.assertEqual(len(ET.fromstring(self.client.get("/sitemap.xml").content)), 163)
+        self.assertIn("Sitemap:", self.client.get("/robots.txt").text)
+        self.assertEqual(self.client.get("/colleges/unknown",headers=headers).status_code,404)
+        with patch.object(main,"directory",side_effect=RuntimeError("private detail")):
+            r = self.client.get("/",headers=headers)
+        self.assertEqual(r.status_code,500)
+        self.assertIn("Return home",r.text)
+        self.assertNotIn("private detail",r.text)
+
+    def test_sign_in(self):
+        for path in ["//example.org","https://example.org","/\\host","/x\n"]:
+            self.assertEqual(auth.safe_next_path(path),"/")
+        start = self.client.get("/auth/google?next_path=/profile", follow_redirects=False)
+        query = parse_qs(urlsplit(start.headers["location"]).query)
+        self.assertEqual(query["code_challenge_method"],["S256"])
+        callback = "/auth/google/callback?code=test&state="
+        self.assertEqual(self.client.get(callback+"wrong").status_code,400)
+        with patch("requests.post") as post, patch("google.oauth2.id_token.verify_oauth2_token") as verify:
+            post.return_value.json.return_value = {"id_token":"test"}
+            verify.return_value = {"nonce":query["nonce"][0],"sub":"mock","name":"Student"}
+            url = callback + query["state"][0]
+            r = self.client.get(url,follow_redirects=False)
+            self.assertEqual(r.headers["location"],"/profile")
+            self.assertIn("code_verifier",post.call_args.kwargs["data"])
+            self.assertEqual(self.client.get(url).status_code,400)
+            with self.assertRaises(main.HTTPException):
+                auth.google_identity("test","test","wrong")
+        for flag in ("Secure","HttpOnly","SameSite=lax"):
+            self.assertIn(flag,r.headers["set-cookie"])
+        self.assertIn("no-store",self.client.get("/profile").headers["cache-control"])
+        with patch("student_accounts.time.time",return_value=9999999999):
+            self.assertEqual(self.client.get("/profile",follow_redirects=False).status_code,303)
+
+    def test_lists(self):
+        token = self.login()
+        client = self.client
+        r = client.post("/counselling",data=dict(name="Plans",token=token,college="AARM"))
+        path = "/counselling/"+r.url.params["list_id"]
+        def edit(action, **kw):
+            return client.post(path,data=dict(token=token,action=action,**kw))
+        self.assertIn("already",edit("add",college="AARM").text)
+        self.assertEqual(edit("add",college="ACEG").status_code,200)
+        r = edit("up",college="ACEG")
+        self.assertLess(r.text.index("choice-ACEG"),r.text.index("choice-AARM"))
+        self.assertIn("Renamed",edit("rename",name="Renamed").text)
+        self.assertIn("removed",edit("remove",college="AARM").text)
+        self.assertEqual(client.post(path,data=dict(token="bad",action="delete")).status_code,403)
+        token = self.login("other")
+        self.assertEqual(edit("delete").status_code,404)
+        token = self.login()
+        self.assertIn("List deleted",edit("delete").text)
+
+    def test_discussion(self):
+        path = "/colleges/AARM/discussions"
+        client = self.client
+        self.assertEqual(client.post(path+"/1/vote",data=dict(token="bad",value=1)).status_code,401)
+        token = self.login()
+        r = client.post(path,data=dict(token=token,title="Test",body="<script>alert(1)</script>"))
+        self.assertIn("&lt;script&gt;",r.text)
+        post = path+"/"+r.url.params["thread"]
+        reply = client.post(post+"/replies",data=dict(token=token,body="First"))
+        parent = reply.url.fragment.split("-")[-1]
+        nested = client.post(post+"/replies",data=dict(token=token,body="Nested",parent_id=parent))
+        self.assertIn("nested-reply",nested.text)
+        for value in [1,1,-1,0]:
+            r = client.post(post+"/vote",data=dict(token=token,value=value))
+            self.assertIn(f'Score {value}"',r.text)
+        self.assertEqual(client.post(post+"/vote",data=dict(token="bad",value=1)).status_code,403)
+        self.assertEqual(client.post(post+"/vote",data=dict(token=token,value=2)).status_code,422)
+        self.assertEqual(client.post("/auth/logout",data=dict(token=token)).status_code,200)
+        self.assertIn("Nested",client.get(str(nested.url)).text)

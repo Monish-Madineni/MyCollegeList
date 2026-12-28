@@ -9,20 +9,24 @@
   <p class="eyebrow">TG EAPCET</p>
   <h1>{{ page_title }}</h1>
   <p>{% if finder %}Enter your rank to see nearby historical cutoffs for the branches you’re considering.{% else %}Filter historical closing ranks by branch, category, and counselling phase.{% endif %}</p>
+  <p class="note">Historical closing ranks do not guarantee admission. <a href="/about#data">Years, fees and coverage</a></p>
 </header>
 <div class="search-layout">
-  <form method="post" action="{{ '/smart_search_results' if finder else '/search_results' }}" class="panel filters" data-filters>
-    <h2>Search filters</h2>
+  <div>
+  {% if selected_phase is defined and not error %}<button class="button vote-button filters-toggle" type="button" aria-controls="filters" aria-expanded="false" hidden>Edit filters</button>{% endif %}
+  <form id="filters" method="get" action="{{ '/smart_search_results' if finder else '/search_results' }}#results" class="panel filters" data-filters>
+    <div class="split"><h2>Filters</h2><a href="{{ '/smart_search/' if finder else '/search/' }}">Reset filters</a></div>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
     {% if finder %}
     <label class="field">Your rank
-      <input type="number" name="user_rank" value="{{ selected_userrank|default('') }}" placeholder="e.g. 25000" min="1" required inputmode="numeric">
+      <input type="number" max="99999999" name="user_rank" value="{{ selected_userrank|default('') }}" placeholder="e.g. 25000" min="1" required inputmode="numeric">
     </label>
     {% else %}
     <fieldset>
       <legend>Rank range</legend>
       <div class="fields-row">
-        <label class="field">From<input type="number" min="0" name="lower_rank" value="{{ selected_lowerrank|default(0) }}" required inputmode="numeric"></label>
-        <label class="field">To<input type="number" min="1" name="upper_rank" value="{{ selected_upperrank|default(10000) }}" required inputmode="numeric"></label>
+        <label class="field">From<input type="number" max="99999999" min="0" name="lower_rank" value="{{ selected_lowerrank|default(0) }}" required inputmode="numeric"></label>
+        <label class="field">To<input type="number" max="99999999" min="1" name="upper_rank" value="{{ selected_upperrank|default(10000) }}" required inputmode="numeric"></label>
       </div>
     </fieldset>
     {% endif %}
@@ -30,18 +34,21 @@
       <legend>Branches</legend>
       <details class="branch-picker" data-branches>
         <summary><span data-branch-summary>{{ branches|join(', ') }}</span></summary>
+        <label class="field">Find a branch<input type="search" data-branch-search placeholder="Code or name"></label>
+        <button type="button" class="plain" data-clear>Clear all</button>
         <div class="branch-options">
-          {% for code in course_types|unique %}
-            <label><input type="checkbox" name="courses" value="{{ code }}" {% if code in branches %}checked{% endif %}><span>{{ code }}</span></label>
+          {% for code, name in course_types.items() %}
+            <label><input type="checkbox" name="courses" value="{{ code }}" {% if code in branches %}checked{% endif %}><span><b>{{ code }}</b> {{ name|title }}</span></label>
           {% endfor %}
         </div>
+        <p hidden data-none role="status">No matching branches.</p>
       </details>
     </fieldset>
     <div class="fields-row">
       <label class="field">Category
         <select name="caste">
           {% for category in caste_types %}
-            <option value="{{ category }}" {% if category == selected_caste|default('OC') %}selected{% endif %}>{{ category|replace('_', '-') }}</option>
+            <option value="{{ category }}" {% if category == selected_caste|default('OC') %}selected{% endif %}>{{ category|replace('_', '-') }}{{ ' (SC-I in 2025)' if category == 'SC' else '' }}</option>
           {% endfor %}
         </select>
       </label>
@@ -54,37 +61,72 @@
     </div>
     <label class="field">Counselling phase
       <select name="phase">
-        {% for value, label in [(3, 'Final'), (1, 'Phase 1 · 2025'), (2, 'Phase 2 · 2025')] %}
+        {% for value, label in phases.items() %}
           <option value="{{ value }}" {% if phase == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
     </label>
-    <button class="button primary" type="submit">{{ 'Find colleges' if finder else 'Show cutoffs' }} <span aria-hidden="true">↗</span></button>
+    <button class="button primary" type="submit">{{ 'Find colleges' if finder else 'Show cutoffs' }}</button>
   </form>
+  </div>
   <section class="panel results" id="results" aria-labelledby="results-heading">
     <div class="results-head">
       <h2 id="results-heading">{{ 'College matches' if finder else 'Cutoff results' }}</h2>
-      {% if selected_phase is defined %}<span class="count">{{ results|length }} {{ 'result' if results|length == 1 else 'results' }}</span>{% endif %}
+      {% if selected_phase is defined %}<span class="count">{{ total }} {{ 'result' if total == 1 else 'results' }}</span>{% endif %}
     </div>
+    {% if selected_phase is defined and not error %}
+    <div class="tools">
+      <p>{{ branches|join(', ') }} · {{ 'SC-I' if selected_caste == 'SC' and phase != 3 else selected_caste|replace('_','-') }} · {{ 'Boys' if selected_gender == 'BOY' else 'Girls' }} · {{ phases[phase] }} · Rank {{ selected_userrank if finder else selected_lowerrank ~ '–' ~ selected_upperrank }}</p>
+      {% if results or match %}
+      <form class="refine" action="{{ request.url.path }}#results">
+        {% for code in branches %}<input type="hidden" name="courses" value="{{ code }}">{% endfor %}
+        {% for k,v in params.items() if k != 'courses' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+        <label class="field">Filter results<input name="match" type="search" maxlength="80" placeholder="College, place or branch" value="{{ match }}"></label>
+        <label class="field">Sort by<select name="order">
+        {% for key,label in [('rank','Rank ↑'),('reverse','Rank ↓'),('college','College A–Z'),('nearest','Closest rank')] if finder or key != 'nearest' %}
+          <option value="{{ key }}" {{ 'selected' if order == key }}>{{ label }}</option>
+        {% endfor %}</select></label>
+        <button class="button dark">Apply</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if results %}
+    {% macro pager() %}
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Result pages">
+      {% if page > 1 %}<a href="{{ page_url(page-1) }}#results">Previous</a>{% endif %}
+      <span>Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}<a href="{{ page_url(page+1) }}#results">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% endmacro %}
+    {{ pager() }}
     <ul class="result-list">
       {% for item in results %}
-      <li>
-        <a class="result" href="/colleges/{{ item.inst_code }}?phase={{ phase }}">
+      {% set url = '/colleges/' ~ item.inst_code|urlencode ~ '?' ~ {'phase': phase, 'branch': item.branch, 'category': selected_caste, 'seat': selected_gender, 'back': page_url(page)}|urlencode %}
+      <li class="match-row">
+        <a class="result" href="{{ url }}#branch-{{ item.branch }}">
           <span class="result-text">
-            <span class="code">{{ item.inst_code }}</span>
+            <span class="muted"><span class="code">{{ item.inst_code }}</span> {{ item.place|title if item.place else '' }}</span>
             <strong>{{ item.college }}</strong>
-            <span class="muted">{{ item.course }}</span>
+            <span class="muted">{{ item.branch }} · {{ item.course|title }}{% if phase == 3 and item.fee is not none %} · ₹{{ '{:,}'.format(item.fee) }}{% endif %}</span>
           </span>
-          <span class="rank"><strong>{{ '{:,}'.format(item.last_rank) }}</strong><span>Closing rank</span></span>
-          <span class="result-arrow" aria-hidden="true">↗</span>
+          <span class="rank"><span>Closing rank</span><strong>{{ '{:,}'.format(item.last_rank) }}</strong>
+            {% if finder %}
+              {% set diff = item.last_rank - selected_userrank %}
+              <span class="{{ 'below' if diff < 0 else 'above' }}">{{ '{:,}'.format(diff|abs) ~ (' lower' if diff < 0 else ' higher') if diff else 'Equal rank' }}</span>
+            {% endif %}
+          </span>
         </a>
+        {% if account or google_enabled %}<a class="button vote-button add-to-list" title="Add to list" aria-label="Add {{ item.inst_code }} to list" href="{{ url }}&amp;save=1#save">+</a>{% endif %}
       </li>
       {% endfor %}
     </ul>
+    {{ pager() }}
+    {% elif error %}<div class="empty"><h3>Check your filters</h3><p>{{ error }}</p></div>
     {% else %}
       <div class="empty">
-        <span class="empty-icon" aria-hidden="true">⌕</span>
         {% if selected_phase is defined %}
           <h3>No matching cutoffs</h3><p>Try another branch, category, or counselling phase.</p>
         {% else %}

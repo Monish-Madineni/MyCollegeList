@@ -4,8 +4,12 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request,Form
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 from pydantic import BaseModel
 from fastapi.templating import Jinja2Templates
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
+
+from fastapi.responses import RedirectResponse, PlainTextResponse, Response, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as HTTPError
+from functools import lru_cache
+from xml.sax.saxutils import escape
 from rapidfuzz import fuzz, process
 import os
 import discussions
@@ -27,7 +31,9 @@ def page_account(request: Request):
 
 def navigation_context(request: Request):
     path = request.url.path
-    if request.method == "POST":
+    if path.startswith("/auth/"):
+        path = "/"
+    elif request.method == "POST":
         path = "/smart_search/" if path == "/smart_search_results" else "/search/"
     elif request.url.query:
         path += "?" + request.url.query
@@ -41,9 +47,11 @@ def navigation_context(request: Request):
 @app.middleware("http")
 async def protect_account_pages(request: Request, call_next):
     response = await call_next(request)
+    if request.url.path.startswith("/static/") and response.status_code == 200:
+        response.headers["Cache-Control"] = "public, max-age=3600"
     if response.headers.get("content-type", "").startswith("text/html"):
         response.headers.add_vary_header("Cookie")
-        if student_accounts.SESSION_COOKIE in request.cookies:
+        if student_accounts.SESSION_COOKIE in request.cookies or request.url.query:
             response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -53,37 +61,9 @@ templates = Jinja2Templates(
     context_processors=[navigation_context],
 )
 
-course_types=["CSE", "ECE", "EEE", "MEC", "CIV", "INF", "CSM", "CSD", "CSO", "CSC", "CSA", "CSB", "CSG", "CSN", "AIM", "AI", "AID", "CSW", "ECM", "ECI", "EIE", "CHE", "MET", "CME", "MIN", "MTE", "MCT", "MMS", "BME", "BSE", "AGR", "BIO", "PHE", "AUT", "ANE", "DRG", "EVL", "CIC", "CIC", "FDT", "DTD", "PLG", "GEO", "TEX"]
 caste_types=["OC","BC_A","BC_B","BC_C","BC_D","BC_E","ST","SC","EWS"]
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-@app.get("/search/")
-def homepage(request: Request):
-
-    return templates.TemplateResponse(
-        request,
-        "search.html",
-        {
-            "request": request,
-            "course_types": course_types,
-            "caste_types": caste_types,
-            "results": []
-        }
-    )
-
-@app.get("/smart_search/")
-def homepage(request: Request):
-
-    return templates.TemplateResponse(
-        request,
-        "smartsearch.html",
-        {
-            "request": request,
-            "course_types": course_types,
-            "caste_types": caste_types,
-            "results": []
-        }
-    )
 class Colleges(SQLModel, table=True):
     __tablename__='colleges'
     inst_code: str| None= Field(default=None,primary_key=True)
@@ -171,11 +151,11 @@ DATABASE_URL = "sqlite:///database.db"
 
 engine = create_engine(
     DATABASE_URL,
-    echo=True,
+    echo=False,
     connect_args={"check_same_thread": False}
 )
 
-SQLModel.metadata.create_all(engine)
+
 student_accounts.initialize()
 discussions.initialize()
 counselling.initialize()
@@ -186,12 +166,35 @@ def get_session():
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
+@lru_cache(maxsize=1)
+def directory():
+    # Immutable admissions snapshot, replaced on deploy. Never cache account data.
+    with Session(engine) as db:
+        return db.exec(select(Colleges.inst_code, Colleges.inst_name)).all()
+
+
+@lru_cache(maxsize=1)
+def branches():
+    with Session(engine) as db:
+        result = {}
+        for model in (Courses_LastRank, Courses_phase1, Courses_phase2):
+            for code, name in db.exec(select(model.branch_code, model.branch_name).distinct()):
+                if code and name:
+                    result.setdefault(code, name.strip())
+        return dict(sorted(result.items()))
+
+
+PHASES = {3: "Final · year unconfirmed", 1: "Phase 1 · 2025", 2: "Phase 2 · 2025"}
+SITE = "https://www.mycollegelist.xyz"
+templates.env.globals.update(phases=PHASES, site=SITE)
+
+
 def college_suggestion_items(session: Session, search_text: str, limit: int = 6):
     normalized_search = search_text.strip()
     if not normalized_search:
         return []
 
-    colleges = session.exec(select(Colleges)).all()
+    colleges = directory()
     choices = {
         f"{college.inst_code or ''} {college.inst_name or ''}".strip(): college
         for college in colleges
@@ -207,12 +210,13 @@ def college_suggestion_items(session: Session, search_text: str, limit: int = 6)
         for match_text, score, _ in process.extract(
             normalized_search,
             choices.keys(),
-            scorer=fuzz.WRatio,
+            scorer=fuzz.WRatio, processor=str.casefold,
             limit=limit * 3
         )
         if score >= 55
     ]
 
+    direct_matches.sort(key=lambda c: c.inst_code.casefold() != normalized_search.casefold())
     suggestions = []
     seen_codes = set()
     for college in direct_matches + fuzzy_matches:
@@ -229,11 +233,11 @@ def college_suggestion_items(session: Session, search_text: str, limit: int = 6)
     return suggestions
 
 @app.get("/college_suggestions")
-def college_suggestions(session: SessionDep, q: str = Query("")):
+def college_suggestions(session: SessionDep, q: str = Query("", max_length=120)):
     return {"results": college_suggestion_items(session, q)}
 
 @app.get("/college_search")
-def college_search(session: SessionDep, q: str = Query("")):
+def college_search(session: SessionDep, q: str = Query("", max_length=120)):
     search_text = q.strip()
     if not search_text:
         return RedirectResponse(url="/", status_code=303)
@@ -242,7 +246,7 @@ def college_search(session: SessionDep, q: str = Query("")):
     if suggestions:
         return RedirectResponse(url=suggestions[0]["url"], status_code=303)
 
-    return RedirectResponse(url="/search/", status_code=303)
+    raise HTTPException(404, "No college matched. Try a different name or code.")
 
 class CollegeFilter(BaseModel):
     #colleges table
@@ -264,157 +268,126 @@ class CollegeFilter(BaseModel):
     gender: str| None=None
     phase: int| None=None
 
+FINDER_LIMIT = 112345678  # Existing API sentinel for nearby-rank search.
+
+
 def db_querying(session: Session, filters: CollegeFilter):
-    if filters.phase==1:
-        course_table=Courses_phase1
-    elif filters.phase==2:
-        course_table=Courses_phase2
+    course = {1: Courses_phase1, 2: Courses_phase2}.get(filters.phase, Courses_LastRank)
+    column = filters.caste or "ocb"
+    if column not in {c.lower() + g for c in caste_types for g in "bg"}:
+        raise HTTPException(422, "Choose a valid category and seat group.")
+    rank = getattr(course, column)
+    # Fetch only the requested cutoff column and visible metadata.
+    query = select(
+        Colleges.inst_name.label("college"), course.branch_name.label("course"),
+        course.branch_code.label("branch"), Colleges.place, course.fee,
+        rank.label("last_rank"), Colleges.inst_code,
+    ).join_from(Colleges, course, Colleges.inst_code == course.inst_code)
+    if filters.courses:
+        query = query.where(course.branch_code.in_(filters.courses))
+    if column.endswith("b"):
+        query = query.where(Colleges.coed == "COED")
+
+    lower = filters.lower_rank or 0
+    upper = filters.upper_rank if filters.upper_rank is not None else 10000
+    nearby = []
+    if upper == FINDER_LIMIT:
+        below = query.where(rank < lower).order_by(rank.desc()).limit(5)
+        nearby = list(reversed(session.exec(below).all()))
     else:
-        course_table=Courses_LastRank
-
-    statement=(select(Colleges,course_table).join(course_table,Colleges.inst_code==course_table.inst_code))
-
-    if filters.caste:
-        caste_type=filters.caste
-    else:
-        caste_type="ocb"
-
-    caste_column=getattr(course_table,caste_type)
-
-    if filters.upper_rank==112345678:
-        safe_statement = statement.where(caste_column < filters.lower_rank).order_by(caste_column.desc()).limit(5)
-        if filters.courses:
-            safe_statement=safe_statement.where(course_table.branch_code.in_(filters.courses))
-        if caste_type[-1]=='b':
-            safe_statement=safe_statement.where(Colleges.coed=='COED')
-        safe_results = session.exec(safe_statement).all()
-
-        safe_results.reverse()
-        normal_statement = statement.where(caste_column >= filters.lower_rank)
-        if filters.courses:
-            normal_statement=normal_statement.where(course_table.branch_code.in_(filters.courses))
-
-        if filters.upper_rank is not None:
-            normal_statement = normal_statement.where(caste_column <= filters.upper_rank)
-        if caste_type[-1]=='b':
-            normal_statement=normal_statement.where(Colleges.coed=='COED')
-        normal_statement = normal_statement.order_by(caste_column.asc())
-        normal_results = session.exec(normal_statement).all()
-
-        results = safe_results + normal_results
-
-        response=[]
-        
-        for college, course in results:
-            response.append({
-                "college": college.inst_name,
-                "course": course.branch_name,
-                "last_rank": getattr(course,caste_type),
-                "inst_code": college.inst_code
-            })
-        return response
-    else:
-
-        # COURSE FILTERS
-        if filters.lower_rank==None:
-            filters.lower_rank=0
-        if filters.upper_rank==None:
-            filters.upper_rank=10000
-
-        if filters.courses:
-            statement=statement.where(course_table.branch_code.in_(filters.courses))
-
-        if filters.lower_rank is not None:
-            statement=statement.where(caste_column>=filters.lower_rank)
-        if filters.upper_rank is not None:
-            statement=statement.where(caste_column<=filters.upper_rank)
-        if caste_type[-1]=='b':
-            statement=statement.where(Colleges.coed=='COED')
-        
-        #   COLLEGE FILTERS
-
-        if filters.include_dist_codes:
-            statement=statement.where(Colleges.dist_code.in_(filters.include_dist_codes))
-        if filters.exclude_dist_codes:
-            statement=statement.where(Colleges.dist_code.notin_(filters.exclude_dist_codes))
-        if filters.include_places:
-            statement=statement.where(Colleges.place.in_(filters.include_places))
-        if filters.exclude_places:
-            statement=statement.where(Colleges.place.notin_(filters.exclude_places))
+        for field, include, exclude in (
+            (Colleges.dist_code, filters.include_dist_codes, filters.exclude_dist_codes),
+            (Colleges.place, filters.include_places, filters.exclude_places),
+            (Colleges.type, filters.include_college_types, filters.exclude_college_types),
+        ):
+            if include:
+                query = query.where(field.in_(include))
+            if exclude:
+                query = query.where(field.notin_(exclude))
         if filters.coed:
-            statement=statement.where(Colleges.coed==filters.coed)
-        if filters.include_college_types:
-            statement=statement.where(Colleges.type.in_(filters.include_college_types))
-        if filters.exclude_college_types:
-            statement=statement.where(Colleges.type.notin_(filters.exclude_college_types))
-        statement = statement.order_by(caste_column.asc())
+            query = query.where(Colleges.coed == filters.coed)
+    matches = session.exec(query.where(rank >= lower, rank <= upper).order_by(rank.asc())).all()
+    return [dict(row._mapping) for row in nearby + matches]
 
-        results=session.exec(statement).all()
-        response = []
 
-        
-        for college, course in results:
-            response.append({
-                "college": college.inst_name,
-                "course": course.branch_name,
-                "last_rank": getattr(course,caste_type),
-                "inst_code": college.inst_code
-            })
-        return response
 @app.get("/")
 def homepage(request: Request ):
     return templates.TemplateResponse(
         request,
         "home.html",
-        {"request": request}
+        {"total": len(directory()), "branch_count": len(branches())}
     )
 
+@app.get("/smart_search/")
+@app.get("/search/")
+def search_page(request: Request):
+    finder = request.url.path == "/smart_search/"
+    return templates.TemplateResponse(request, "smartsearch.html" if finder else "search.html",
+                                      {"course_types": branches(), "caste_types": caste_types, "results": []})
+
+
+@app.get("/smart_search_results")
+@app.get("/search_results")
+def search_results(request: Request, session: SessionDep, courses: list[str] = Query([]),
+                   caste: str = "OC", gender: str = "BOY", phase: int = 3,
+                   user_rank: int | None = None, lower_rank: int = 0, upper_rank: int = 10000,
+                   match: str = Query("", max_length=80), order: str = "rank", page: int = 1):
+    finder = request.url.path == "/smart_search_results"
+    courses = list(dict.fromkeys(courses))
+    error = None
+    if not courses or any(c not in branches() for c in courses):
+        error = "Select at least one listed branch."
+    elif phase not in PHASES or caste not in caste_types or gender not in ("BOY", "GIRL"):
+        error = "Choose a listed phase, category and seat group."
+    elif finder and (not user_rank or not 1 <= user_rank <= 99999999):
+        error = "Enter a positive rank of up to eight digits."
+    elif not finder and not (0 <= lower_rank <= upper_rank <= 99999999 and upper_rank):
+        error = "Enter a positive ending rank at least as high as the starting rank (up to eight digits)."
+    rows = []
+    if not error:
+        rows = db_querying(session, CollegeFilter(
+            courses=courses, caste=(caste + gender[0]).lower(), phase=phase,
+            lower_rank=user_rank if finder else lower_rank, upper_rank=FINDER_LIMIT if finder else upper_rank))
+    if match.strip():
+        rows = [r for r in rows if match.strip().casefold() in " ".join(
+            str(r[k]) for k in ("college", "inst_code", "place", "branch", "course")).casefold()]
+    if order == "college":
+        rows.sort(key=lambda r: r["college"])
+    elif order == "reverse":
+        rows.sort(key=lambda r: -r["last_rank"])
+    elif order == "nearest" and finder and user_rank:
+        rows.sort(key=lambda r: abs(r["last_rank"] - user_rank))
+    pages = max(1, (len(rows)+19)//20)
+    page = max(1, min(page, pages))
+    query = dict(courses=courses, caste=caste, gender=gender, phase=phase)
+    if finder:
+        query.update(user_rank=user_rank)
+    else:
+        query.update(lower_rank=lower_rank, upper_rank=upper_rank)
+    def page_url(number):
+        return request.url.path + "?" + urlencode(dict(query, match=match, order=order, page=number), doseq=True)
+    return templates.TemplateResponse(request, "smartsearch.html" if finder else "search.html", {
+        "course_types": branches(), "caste_types": caste_types, "selected_courses": courses,
+        "selected_caste": caste, "selected_gender": gender, "selected_phase": phase,
+        "selected_userrank": user_rank or "", "selected_lowerrank": lower_rank,
+        "selected_upperrank": upper_rank, "results": rows[(page-1)*20:page*20],
+        "total": len(rows), "error": error, "page": page, "pages": pages, "page_url": page_url,
+        "order": order, "match": match, "params": query,
+    }, status_code=422 if error else 200)
+
+
+# Keep older clients working while making browser history safe to revisit.
 @app.post("/search_results")
-def read_colleges( session: SessionDep,request: Request,courses: list[str] = Form(None),caste: str = Form(None),lower_rank: int = Form(None),upper_rank: int = Form(None),gender: str=Form(None),phase: int = Form(None)):
-    caste=caste or "OC"
-    gender=gender or "BOYS"
-    lower_rank=lower_rank or 0
-    upper_rank=upper_rank or 10000
-    courses=courses or ["CSE"]
-    phase=phase or 3
-    filters = CollegeFilter(
-        courses=courses,
-        caste=(caste+gender[0]).lower(),
-        lower_rank=lower_rank,
-        upper_rank=upper_rank,
-        phase=phase
-    )
-
-    response=db_querying(session,filters)
-
-    return templates.TemplateResponse(
-        request,
-        "search.html",
-        {"request": request, "course_types": course_types, "caste_types": caste_types,"selected_courses":courses,"selected_caste":caste,"selected_gender":gender,"selected_lowerrank":lower_rank,"selected_upperrank":upper_rank,"selected_phase":phase, "results": response }
-    )
-
 @app.post("/smart_search_results")
-def read_colleges( session: SessionDep,request: Request,courses: list[str] = Form(None),caste: str = Form(None),user_rank: int = Form(None),gender: str=Form(None),phase: int = Form(None)):
-    caste=caste or "OC"
-    gender=gender or "BOYS"
-    user_rank=user_rank or 0
-    courses=courses or ["CSE"]
-    phase=phase or 3
-    filters = CollegeFilter(
-        courses=courses,
-        caste=(caste+gender[0]).lower(),
-        lower_rank=user_rank,
-        upper_rank=112345678,
-        phase=phase
-    )
+async def legacy_results(request: Request):
+    data = await request.form()
+    keys = {"courses", "phase", "user_rank", "lower_rank", "upper_rank", "caste", "gender"}
+    values = [(k, v.rstrip("S") if k == "gender" else v)
+              for k, v in data.multi_items() if k in keys and isinstance(v, str)]
+    if "courses" not in data:
+        values.append(("courses","CSE"))
+    return RedirectResponse(request.url.path + "?" + urlencode(values), status_code=303)
 
-    response=db_querying(session,filters)
-
-    return templates.TemplateResponse(
-        request,
-        "smartsearch.html",
-        {"request": request, "course_types": course_types, "caste_types": caste_types,"selected_courses":courses,"selected_caste":caste,"selected_gender":gender,"selected_userrank":user_rank,"selected_phase":phase, "results": response }
-    )
 
 @app.get("/profile")
 def student_profile(request: Request):
@@ -502,36 +475,40 @@ def particular_college(
         course_table = Courses_LastRank
 
     college = session.get(Colleges, inst_code)
-    results = []
-    branch_fees = {}
+    if not college:
+        raise HTTPException(404, "College not found.")
+    if phase not in PHASES:
+        raise HTTPException(422, "Choose a listed counselling phase.")
+    back = student_accounts.safe_next_path(request.query_params.get("back", ""))
     college_fee = None
-    if college:
-        results = session.exec(
-            select(course_table).where(course_table.inst_code == inst_code)
-        ).all()
-        fee_courses = results if course_table is Courses_LastRank else session.exec(
-            select(Courses_LastRank).where(Courses_LastRank.inst_code == inst_code)
-        ).all()
-        branch_fees = {course.branch_code: course.fee for course in fee_courses}
-        fee_values = set(branch_fees.values())
-        if len(fee_values) == 1 and None not in fee_values and all(
-            course.branch_code in branch_fees for course in results
-        ):
-            college_fee = next(iter(fee_values))
+    results = session.exec(
+        select(course_table).where(course_table.inst_code == inst_code)
+    ).all()
+    fee_courses = results if course_table is Courses_LastRank else session.exec(
+        select(Courses_LastRank).where(Courses_LastRank.inst_code == inst_code)
+    ).all()
+    branch_fees = {course.branch_code: course.fee for course in fee_courses}
+    fee_values = set(branch_fees.values())
+    if len(fee_values) == 1 and None not in fee_values and all(
+        course.branch_code in branch_fees for course in results
+    ):
+        college_fee = next(iter(fee_values))
 
     context = {
         "college": college,
+        "back": back if back.startswith(("/smart_search_results?", "/search_results?")) else "",
+        "branch": request.query_params.get("branch"),
+        "category": request.query_params.get("category", "").replace("_","-"),
+        "seat": request.query_params.get("seat"),
         "results": results,
         "selected_phase": phase,
         "college_fee": college_fee,
         "branch_fees": branch_fees,
         "college_tab": tab,
     }
-    if college and page_account(request):
+    if page_account(request):
         context["saved_lists"] = counselling.lists_for(page_account(request)["id"], inst_code)
     if tab == "discussions":
-        if college is None:
-            raise HTTPException(404, "College not found.")
         account = page_account(request)
         context["discussion_sort"] = sort
         account_id = account["id"] if account else None
@@ -618,4 +595,41 @@ def api_read_colleges( session: SessionDep, filters: CollegeFilter):
     
     response=db_querying(session,filters)
 
-    return {"count":len(response),"results":response}
+    return {"count": len(response), "results": [
+        {key: item[key] for key in ("college", "course", "last_rank", "inst_code")} for item in response
+    ]}
+
+
+@app.get("/about")
+def about(request: Request):
+    return templates.TemplateResponse(request, "about.html", {})
+
+
+@app.get("/robots.txt")
+def robots():
+    return PlainTextResponse(f"User-agent: *\nDisallow: /auth/\nSitemap: {SITE}/sitemap.xml\n")
+
+
+@app.get("/sitemap.xml")
+def sitemap():
+    paths = ["/", "/about", "/search/", "/smart_search/"] + [
+        "/colleges/" + quote(c.inst_code, safe="") for c in directory()]
+    urls = "".join(f"<url><loc>{SITE}{escape(path)}</loc></url>" for path in paths)
+    return Response(f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
+                    media_type="application/xml")
+
+
+@app.exception_handler(HTTPError)
+@app.exception_handler(RequestValidationError)
+@app.exception_handler(Exception)
+async def handle_error(request: Request, exc):
+    status = 422 if isinstance(exc, RequestValidationError) else getattr(exc, "status_code", 500)
+    message = "Please check the fields and try again." if status == 422 else "Something went wrong. Please try again later."
+    if isinstance(exc, HTTPError) and status < 500 and isinstance(exc.detail, str):
+        message = exc.detail
+    headers = {"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"}
+    if "text/html" not in request.headers.get("accept", ""):
+        return JSONResponse({"detail": message}, status_code=status, headers=headers)
+    request.state.account = None
+    return templates.TemplateResponse(request, "error.html", {"status": status, "message": message},
+                                      status_code=status, headers=headers)
