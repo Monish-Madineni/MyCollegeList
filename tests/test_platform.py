@@ -247,3 +247,25 @@ class Platform(unittest.TestCase):
         r=self.client.get("/compare?codes=AARM&phase=4")
         self.assertEqual(r.context["series"],[("AARM",1,24147),("AARM",2,30248),("AARM",4,38805)])
         self.assertEqual(r.text.count("<meter"),3)
+
+    def test_moderation(self):
+        token=self.login("reports")
+        path="/colleges/ANUG/discussions"
+        data=dict(title="A question",body="Example content",token=token)
+        r=self.client.post(path,data=data)
+        q=r.url.params["thread"]
+        self.assertEqual(self.client.post(path,data=data).status_code,429)
+        self.assertEqual(self.client.get("/moderation").status_code,403)
+        self.client.post("/report",data=dict(token=token,kind="question",target=q,reason="Spam"))
+        with auth.connection() as db:
+            uid=db.execute("SELECT id FROM accounts WHERE google_subject='reports'").fetchone()[0]
+            flag=db.execute("SELECT id FROM flags WHERE target=?",(q,)).fetchone()[0]
+        action=dict(token=token,flag=flag,decision="hide")
+        self.assertEqual(self.client.post("/moderation",data=action).status_code,403)
+        with patch.dict(os.environ,MCL_MODERATORS=str(uid)):
+            self.assertIn("Example content",self.client.get("/moderation").text)
+            self.assertEqual(self.client.post("/moderation",data=action).status_code,200)
+            self.assertEqual(self.client.get(str(r.url)).status_code,404)
+            action["decision"]="restore"
+            self.client.post("/moderation",data=action)
+            self.assertEqual(self.client.get(str(r.url)).status_code,200)

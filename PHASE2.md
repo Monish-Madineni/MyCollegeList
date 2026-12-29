@@ -24,3 +24,7 @@ Install updated requirements including ReportLab. /export/{kind}/{id}/{format} a
 ## Chart verified closing ranks across counselling phases
 
 Numeric meters and text compare three 2025 phases. Older fees and unsplit SC are not plotted as a second year. Extend FILES, TOTALS, table registry and category mappings only after a second official year is reviewed.
+
+## Add reporting and role-gated reversible moderation
+
+MCL_MODERATORS is a comma-separated list of administrator-approved internal account IDs, empty by default. Reports and posting share an eight-per-minute account limit and normalized duplicate check. Hidden posts are excluded from feeds, threads and profiles. Hidden replies retain a placeholder to keep their descendants readable. moderation_events records decisions and actor IDs. Audit access should be restricted. Configure staff before inviting reports.

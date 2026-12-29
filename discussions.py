@@ -123,7 +123,8 @@ def questions_for(college: str, account_id: int | None = None, sort: str = "new"
             SELECT q.*, {POST_VOTES},
                    (SELECT COUNT(*) FROM replies r WHERE r.question_id = q.id) AS reply_count,
                    COALESCE((SELECT MAX(r.created_at) FROM replies r WHERE r.question_id = q.id), q.created_at) AS latest_activity
-            FROM questions q WHERE q.college = ? ORDER BY {order}
+            FROM questions q WHERE q.college = ? AND NOT EXISTS
+            (SELECT 1 FROM hidden_content WHERE kind='question' AND target=q.id) ORDER BY {order}
         """, (account_id, college)).fetchall()
 
 
@@ -131,19 +132,22 @@ def profile_activity(account_id: int):
     with connection() as database:
         posts = database.execute("""
             SELECT id, title, college, created_at FROM questions
-            WHERE account_id = ? ORDER BY id DESC LIMIT 10
+            WHERE account_id = ? AND NOT EXISTS
+            (SELECT 1 FROM hidden_content WHERE kind='question' AND target=questions.id) ORDER BY id DESC LIMIT 10
         """, (account_id,)).fetchall()
         replies = database.execute("""
             SELECT r.id, r.question_id, r.body, r.created_at, q.title, q.college
             FROM replies r JOIN questions q ON q.id = r.question_id
-            WHERE r.account_id = ? ORDER BY r.id DESC LIMIT 10
+            WHERE r.account_id = ? AND NOT EXISTS
+            (SELECT 1 FROM hidden_content WHERE (kind='reply' AND target=r.id) OR (kind='question' AND target=q.id))
+            ORDER BY r.id DESC LIMIT 10
         """, (account_id,)).fetchall()
         return posts, replies
 
 
 def require_question(database, college: str, question_id: int, account_id: int | None = None):
     question = database.execute(
-        f"SELECT q.*, {POST_VOTES} FROM questions q WHERE q.id = ? AND q.college = ?",
+        f"SELECT q.*, {POST_VOTES} FROM questions q WHERE q.id = ? AND q.college = ? AND NOT EXISTS (SELECT 1 FROM hidden_content WHERE kind='question' AND target=q.id)",
         (account_id, question_id, college),
     ).fetchone()
     if question is None:
@@ -162,6 +166,7 @@ def read_question(college: str, question_id: int, account_id: int | None):
             GROUP BY r.id
             ORDER BY score DESC, r.id
         """, (account_id, question_id)).fetchall()
+        hidden={r["target"] for r in database.execute("SELECT target FROM hidden_content WHERE kind='reply'").fetchall()}
         by_parent = {}
         for reply in replies:
             by_parent.setdefault(reply["parent_id"], []).append(reply)
@@ -169,6 +174,9 @@ def read_question(college: str, question_id: int, account_id: int | None):
         stack = [(reply, 0) for reply in reversed(by_parent.get(None, []))]
         while stack:
             reply, depth = stack.pop()
+            if reply["id"] in hidden:
+                reply=dict(reply)
+                reply.update(body="Removed by moderation",author="Hidden",hidden=True)
             ordered.append({**dict(reply), "depth": depth})
             stack.extend((child, depth + 1) for child in reversed(by_parent.get(reply["id"], [])))
         return question, ordered
@@ -176,6 +184,8 @@ def read_question(college: str, question_id: int, account_id: int | None):
 
 def add_question(college: str, account, title: str, body: str):
     with connection() as database:
+        from moderation import check
+        check(database,account["id"],title+" "+body)
         cursor = database.execute(
             "INSERT INTO questions (college, account_id, author, title, body) VALUES (?, ?, ?, ?, ?) RETURNING id",
             (college, account["id"], account["display_name"], required_text(title, "a question"),
@@ -186,6 +196,8 @@ def add_question(college: str, account, title: str, body: str):
 
 def add_reply(college: str, question_id: int, account, body: str, parent_id: int | None = None):
     with connection() as database:
+        from moderation import check
+        check(database,account["id"],body)
         require_question(database, college, question_id)
         if parent_id is not None:
             require_reply(database, question_id, parent_id)
@@ -202,7 +214,7 @@ def set_helpful(college: str, question_id: int, reply_id: int, account_id: int, 
 
 def require_reply(database, question_id: int, reply_id: int):
     reply = database.execute(
-        "SELECT id FROM replies WHERE id = ? AND question_id = ?", (reply_id, question_id)
+        "SELECT id FROM replies WHERE id = ? AND question_id = ? AND NOT EXISTS (SELECT 1 FROM hidden_content WHERE kind='reply' AND target=replies.id)", (reply_id, question_id)
     ).fetchone()
     if reply is None:
         raise HTTPException(404, "Reply not found in this discussion.")

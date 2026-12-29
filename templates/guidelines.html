@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Community guidelines | MyCollegeList{% endblock %}
+{% block content %}
+<section class="reading page-intro"><h1>Community guidelines</h1>
+{% if request.query_params.get('reported') %}<p class="list-notice" role="status">Report received for review.</p>{% endif %}
+<h2>Help students make decisions</h2><p>Share first-hand experiences, identify opinions and link official sources for deadlines or fees. An account does not verify college affiliation.</p>
+<h2>Keep discussions safe</h2><p>No harassment, impersonation, spam, personal details or paid promotions. Sign in and open a thread to report a question or reply. Moderators can hide content. Repeated submissions are limited.</p><a href="/">Home</a></section>{% endblock %}

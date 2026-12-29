@@ -1,3 +1,11 @@
+{% macro report(kind,id) %}
+{% if account %}<details class="advanced"><summary>Report {{ kind }}</summary>
+<form class="list-row" action="/report" method="post">
+<input type="hidden" name="token" value="{{ account.csrf_token }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="target" value="{{ id }}">
+<label class="field">Reason<select name="reason">{% for reason in ['Spam','Abuse','Privacy','Other'] %}<option>{{ reason }}</option>{% endfor %}</select></label>
+<button class="button vote-button">Send report</button></form></details>{% endif %}
+{% endmacro %}
+<p class="note"><a href="/guidelines">Community guidelines</a>{% if moderator(account) %} · <a href="/moderation">Review reports</a>{% endif %}</p>
 {% set feed_url = '?phase=' ~ selected_phase ~ '&tab=discussions' ~ carry %}
 {% set discussions_url = feed_url ~ '&sort=' ~ discussion_sort %}
 {% set discussion_action = '/colleges/' ~ college.inst_code ~ '/discussions' %}
@@ -33,7 +41,7 @@
     <p class="post-meta"><strong>{{ question.author }}</strong> · <time datetime="{{ question.created_at[:10] }}">{{ question.created_at[:10] }}</time></p>
     <h2>{{ question.title }}</h2>
     <p class="post-body">{{ question.body }}</p>
-    {{ vote_controls(question, question.id) }}
+    {{ vote_controls(question, question.id) }}{{ report("question",question.id) }}
   </article>
   <div class="discussion-layout{% if not account %} discussion-readonly{% endif %}">
     <section class="panel discussion-list" aria-labelledby="replies-heading">
@@ -47,7 +55,7 @@
         <p class="post-meta"><strong>{{ reply.author }}</strong> · <time datetime="{{ reply.created_at[:10] }}">{{ reply.created_at[:10] }}</time></p>
         {% if reply.parent_id %}<a class="reply-parent" href="#reply-{{ reply.parent_id }}">View parent reply #{{ reply.parent_id }}</a>{% endif %}
         <p class="post-body">{{ reply.body }}</p>
-        <div class="reply-actions">
+        {% if not reply.hidden %}<div class="reply-actions">
         {{ vote_controls(reply, question.id, reply.id) }}
         {% if account %}
         <details class="nested-compose">
@@ -60,7 +68,7 @@
           </form>
         </details>
         {% endif %}
-        </div>
+        </div>{{ report("reply",reply.id) }}{% endif %}
       </article>
       {% else %}
         <div class="empty"><h3>No replies yet</h3><p>Share what you know about this college.</p></div>

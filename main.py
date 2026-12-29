@@ -710,3 +710,7 @@ plans.install(app,templates,branches)
 def export_list(request:Request,kind:str,pid:int,fmt:Literal["pdf","csv","print"]):
     from exports import render
     return render(request,templates,kind,pid,fmt)
+
+import moderation
+moderation.initialize()
+moderation.install(app,templates)

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Review reports | MyCollegeList{% endblock %}
+{% block content %}<header class="page-intro"><h1>Review reports</h1></header>
+{% for f in flags %}<article class="panel tools"><p>{{ f.kind|title }} · {{ f.reason }}</p><h2>{{ f.title }}</h2><p>{{ f.body }}</p>
+<form method="post" action="/moderation"><input name="token" type="hidden" value="{{ account.csrf_token }}"><input name="flag" type="hidden" value="{{ f.id }}">
+{% for action in (['restore'] if f.hidden else ['dismiss','hide']) %}<button name="decision" value="{{ action }}" class="button vote-button">{{ action|title }}</button>{% endfor %}</form></article>
+{% else %}<p>No pending reports or hidden posts.</p>{% endfor %}{% endblock %}
