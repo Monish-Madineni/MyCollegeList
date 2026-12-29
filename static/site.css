@@ -406,3 +406,5 @@ td { font-variant-numeric: tabular-nums; }
   .filters-toggle[aria-expanded=false] + .filters { display: none; }
   .filters-toggle[aria-expanded=true] { margin-bottom: .5rem; }
 }
+
+.phases { flex-wrap:wrap; }

@@ -4,14 +4,14 @@
 {% if back %}<a class="discussion-back" href="{{ back }}#results">← Back to results</a>{% endif %}
 <header class="page-intro profile">
   <p class="eyebrow">{{ college.inst_code if college else 'TG EAPCET' }}</p>
-  <h1>{{ college.inst_name if college else 'College cutoffs' }}</h1>
+  <h1 title="{{ college.inst_name }}">{{ college.inst_name|display_name }}</h1>
   {% if college %}
   <dl class="college-facts">
     {% for label, value in [('Location', college.place), ('Affiliation', college.affiliation), ('Campus', 'Co-ed' if college.coed == 'COED' else college.coed), ('Established', college.estab)] %}
       {% if value %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endif %}
     {% endfor %}
     {% if college_fee is not none %}
-      <div><dt>Final record fee</dt><dd>₹{{ '{:,}'.format(college_fee) }}</dd></div>
+      <div><dt>Historical fee · year unknown</dt><dd>₹{{ '{:,}'.format(college_fee) }}</dd></div>
     {% endif %}
   </dl>
   {% if account %}
@@ -60,14 +60,14 @@
   <div class="results-head">
     <h2 id="branch-heading">Branch cutoffs</h2>
     <nav class="phases" aria-label="Counselling phase">
-      {% for value, label in [(1, 'Phase 1'), (2, 'Phase 2'), (3, 'Final')] %}
+      {% for value, label in phases.items() %}
         <a href="?phase={{ value }}{% if back %}&amp;{{ {'branch':branch,'category':category,'seat':seat,'back':back}|urlencode }}{% endif %}" {% if selected_phase == value %}aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
   </div>
   <div class="tools">
     <strong>{{ phases[selected_phase] }}</strong>
-    <p>Historical ranks do not guarantee admission. A dash means unavailable. Fees come from the Final table. <a href="/about#data">Data notes</a></p>
+    <p>Historical ranks do not guarantee admission. A dash means unavailable. Only the undated archive includes historical fees. <a href="/about#data">Data notes</a></p>
     {% if results|length > 1 %}<label class="field">Find a branch<input type="search" data-course-search placeholder="Branch name or code"></label><p hidden data-none role="status">No matching branches.</p>{% endif %}
   </div>
   {% for course in results %}
@@ -77,14 +77,14 @@
       <span class="code">{{ course.branch_code }}</span>
       <strong>{{ course.branch_name|title }}</strong>
       {% if college_fee is none and fee is not none %}
-        <span class="fee"><span class="visually-hidden">Branch fee </span>₹{{ '{:,}'.format(fee) }}</span>
+        <span class="fee"><span class="visually-hidden"></span>Historical fee (year unknown) ₹{{ '{:,}'.format(fee) }}</span>
       {% endif %}
     </summary>
     <table>
       <caption class="visually-hidden">Closing ranks for {{ course.branch_name|title }}</caption>
       <thead><tr><th scope="col">Category</th><th scope="col">Boys</th><th scope="col">Girls</th></tr></thead>
       <tbody>
-        {% for label, boys, girls in [('OC', course.ocb, course.ocg), ('BC-A', course.bc_ab, course.bc_ag), ('BC-B', course.bc_bb, course.bc_bg), ('BC-C', course.bc_cb, course.bc_cg), ('BC-D', course.bc_db, course.bc_dg), ('BC-E', course.bc_eb, course.bc_eg), ('SC', course.scb, course.scg), ('ST', course.stb, course.stg), ('EWS', course.ewsb, course.ewsg)] %}
+        {% for label, boys, girls in [('OC', course.ocb, course.ocg), ('BC-A', course.bc_ab, course.bc_ag), ('BC-B', course.bc_bb, course.bc_bg), ('BC-C', course.bc_cb, course.bc_cg), ('BC-D', course.bc_db, course.bc_dg), ('BC-E', course.bc_eb, course.bc_eg), ('SC', course.scb, course.scg), ('SC-II',course.sc_iib,course.sc_iig), ('SC-III',course.sc_iiib,course.sc_iiig), ('ST', course.stb, course.stg), ('EWS', course.ewsb, course.ewsg)] if selected_phase != 3 or label not in ['SC-II','SC-III'] %}
           <tr><th scope="row">{{ 'SC-I' if label == 'SC' and selected_phase != 3 else label }}</th><td {% if label==category and seat=='BOY' and course.branch_code==branch %}class="chosen"{% endif %}>{{ '{:,}'.format(boys) if boys is not none else '—' }}</td><td {% if label==category and seat=='GIRL' and course.branch_code==branch %}class="chosen"{% endif %}>{{ '{:,}'.format(girls) if girls is not none else '—' }}</td></tr>
         {% endfor %}
       </tbody>

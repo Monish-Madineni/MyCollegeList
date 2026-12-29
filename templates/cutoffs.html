@@ -109,8 +109,8 @@
         <a class="result" href="{{ url }}#branch-{{ item.branch }}">
           <span class="result-text">
             <span class="muted"><span class="code">{{ item.inst_code }}</span> {{ item.place|title if item.place else '' }}</span>
-            <strong>{{ item.college }}</strong>
-            <span class="muted">{{ item.branch }} · {{ item.course|title }}{% if phase == 3 and item.fee is not none %} · ₹{{ '{:,}'.format(item.fee) }}{% endif %}</span>
+            <strong title="{{ item.college }}">{{ item.college|display_name }}</strong>
+            <span class="muted">{{ item.branch }} · {{ item.course|title }}{% if phase == 3 and item.fee is not none %} · Historical fee (year unknown) ₹{{ '{:,}'.format(item.fee) }}{% endif %}</span>
           </span>
           <span class="rank"><span>Closing rank</span><strong>{{ '{:,}'.format(item.last_rank) }}</strong>
             {% if finder %}

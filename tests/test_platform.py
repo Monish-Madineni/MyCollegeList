@@ -90,20 +90,20 @@ class Platform(unittest.TestCase):
                         caste=column, phase=phase, lower_rank=15000, upper_rank=main.FINDER_LIMIT))
                     sql = f"select {column} from {table} join colleges using(inst_code) where {column} is not null"
                     if column.endswith("b"):
-                        sql += " and coed='COED'"
+                        sql += " and coed='COED'" if phase == 3 else " and campus='COED'"
                     values = sorted(r[0] for r in db.connection().exec_driver_sql(sql))
                     expected = [x for x in values if x < 15000][-5:] + [x for x in values if x >= 15000]
                     self.assertEqual([row["last_rank"] for row in actual], expected)
 
     def test_validation(self):
-        for query in ["phase=4", "courses=bad", "gender=X", "caste=x", "lower_rank=20&upper_rank=10"]:
+        for query in ["phase=99", "courses=bad", "gender=X", "caste=x", "lower_rank=20&upper_rank=10"]:
             self.assertEqual(self.client.get("/search_results?courses=CSE&"+query).status_code, 422)
         self.assertEqual(self.client.get("/smart_search_results?courses=CSE&user_rank=-2").status_code,422)
         self.assertEqual(self.client.get("/college_suggestions?q=aarm").json()["results"][0]["inst_code"],"AARM")
 
     def test_errors_and_metadata(self):
         headers = {"Accept":"text/html"}
-        self.assertEqual(len(ET.fromstring(self.client.get("/sitemap.xml").content)), 163)
+        self.assertEqual(len(ET.fromstring(self.client.get("/sitemap.xml").content)), 178)
         self.assertIn("Sitemap:", self.client.get("/robots.txt").text)
         self.assertEqual(self.client.get("/colleges/unknown",headers=headers).status_code,404)
         with patch.object(main,"directory",side_effect=RuntimeError("private detail")):
@@ -174,3 +174,27 @@ class Platform(unittest.TestCase):
         self.assertEqual(client.post(post+"/vote",data=dict(token=token,value=2)).status_code,422)
         self.assertEqual(client.post("/auth/logout",data=dict(token=token)).status_code,200)
         self.assertIn("Nested",client.get(str(nested.url)).text)
+
+    def test_navigation(self):
+        query = "?phase=2&sort=active&back=%2Fsearch_results%3Fcourses%3DCSE&branch=CSE"
+        path = "/colleges/ANUG"
+        self.assertIn("Back to results", self.client.get(path+query+"&tab=discussions").text)
+        for bad in ["//evil.test", "/search_results.evil?x=1", "/other?q=1"]:
+            self.assertNotIn("Back to results", self.client.get(path,params={"back":bad}).text)
+        token = self.login()
+        post = path+"/discussions"
+        r = self.client.post(post+query,data=dict(token=token,title="Course?",body="Details"))
+        self.assertIn("Back to results",r.text)
+        for action in ("replies","vote"):
+            res = self.client.post(post+"/"+r.url.params["thread"]+"/"+action+query,
+                                   data=dict(token=token,value=1,body="Example"))
+            self.assertIn("Back to results",res.text)
+
+    def test_official_data(self):
+        import admissions_import
+        db=sqlite3.connect("file:admissions.db?mode=ro",uri=True)
+        self.addCleanup(db.close)
+        admissions_import.audit(db)
+        for phase in (1,2,4):
+            self.assertIn("ANUG",self.client.get(f"/search_results?phase={phase}&courses=CSE&upper_rank=999999&match=ANUG&caste=SC_II").text)
+        self.assertIn("38,805",self.client.get("/colleges/AARM?phase=4").text)

@@ -1,7 +1,7 @@
-{% set feed_url = '?phase=' ~ selected_phase ~ '&tab=discussions' %}
+{% set feed_url = '?phase=' ~ selected_phase ~ '&tab=discussions' ~ carry %}
 {% set discussions_url = feed_url ~ '&sort=' ~ discussion_sort %}
 {% set discussion_action = '/colleges/' ~ college.inst_code ~ '/discussions' %}
-{% set action_query = '?phase=' ~ selected_phase ~ '&sort=' ~ discussion_sort %}
+{% set action_query = '?phase=' ~ selected_phase ~ '&sort=' ~ discussion_sort ~ carry %}
 {% macro vote_controls(item, question_id, reply_id=none, feed=false) %}
   {% if account %}
     <form class="vote-group" action="{{ discussion_action }}/{{ question_id }}/vote{{ action_query }}{% if reply_id is not none %}&amp;reply_id={{ reply_id }}{% endif %}{% if feed %}&amp;feed=true{% endif %}" method="post" aria-label="Vote on {{ 'reply' if reply_id is not none else 'post' }}">
@@ -107,7 +107,7 @@
       {% endif %}
     </section>
     {% if account %}
-    <form class="panel discussion-form" aria-labelledby="ask-heading" action="{{ discussion_action }}?phase={{ selected_phase }}" method="post">
+    <form class="panel discussion-form" aria-labelledby="ask-heading" action="{{ discussion_action }}{{ action_query }}" method="post">
       <h2 id="ask-heading">Ask a question</h2>
       <input type="hidden" name="token" value="{{ account.csrf_token }}">
       <label class="field">Question<input id="question-title" name="title" maxlength="140" placeholder="What would you like to know?" required></label>

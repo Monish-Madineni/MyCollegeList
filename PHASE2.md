@@ -1,0 +1,6 @@
+
+## Restore verified 2025 coverage and preserve discussion return context
+
+Official TG EAPCET sources are linked on /about. Run python admissions_import.py to check admissions.db. To rebuild, install pypdf and run python admissions_import.py PDF_DIRECTORY NEW.db using the three named PDFs. Review new hashes and counts before switching files. database.db stays unchanged. Only the new SQLite snapshot has additional directory entries and SC-II/III fields. Legacy SC maps to SC-I only on 2025 screens. The 2025 PDFs contain no fees.
+
+Phase 1 went from 907/942 to 942/942, Phase 2 from 920/960 to 960/960. All 18 shared values per row matched. Added verified Final 2025 (951/951). Null rank cells across 22 columns are 990, 979 and 968 respectively. No duplicate keys. 174 directory entries. Preserved split codes JNTHM T, KUEWS F and MGUNS F as stored. Added missing codes instead of merging institutions across years. GLWC uses the 2025 campus field for those phases. Older Final remains 961/961, 828 missing cells, year and historical fee validity unconfirmed. No mapping from unsplit SC to subgroups. Return links accept only internal result routes with reconstructed queries.

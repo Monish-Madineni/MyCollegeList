@@ -1,5 +1,5 @@
 from typing import Annotated, Literal
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit, parse_qsl
 from fastapi import Depends, FastAPI, HTTPException, Query, Request,Form
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 from pydantic import BaseModel
@@ -61,7 +61,7 @@ templates = Jinja2Templates(
     context_processors=[navigation_context],
 )
 
-caste_types=["OC","BC_A","BC_B","BC_C","BC_D","BC_E","ST","SC","EWS"]
+caste_types=["OC","BC_A","BC_B","BC_C","BC_D","BC_E","ST","SC","SC_II","SC_III","EWS"]
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 class Colleges(SQLModel, table=True):
@@ -98,32 +98,14 @@ class Courses_LastRank(SQLModel, table=True):
     ewsb: int| None= None
     ewsg: int| None= None
     fee: int| None= None
-class Courses_phase1(SQLModel, table=True):
-    __tablename__='courses_phase1'
-    inst_code: str| None = Field(default=None,primary_key=True)
-    branch_code: str| None = Field(default= None,primary_key=True)
-    branch_name: str| None= None
-    ocb: int| None= None
-    ocg: int| None= None
-    bc_ab: int| None= None
-    bc_ag: int| None= None
-    bc_bb: int| None= None
-    bc_bg: int| None= None
-    bc_cb: int| None= None
-    bc_cg: int| None= None
-    bc_db: int| None= None
-    bc_dg: int| None= None
-    bc_eb: int| None= None
-    bc_eg: int| None= None
-    scb: int| None= None
-    scg: int| None= None
-    stb: int| None= None
-    stg: int| None= None
-    ewsb: int| None= None
-    ewsg: int| None= None
-    fee: int| None= None
-class Courses_phase2(SQLModel, table=True):
-    __tablename__='courses_phase2'
+class VerifiedCourse(SQLModel):
+    sc_iib: int | None = None
+    sc_iig: int | None = None
+    sc_iiib: int | None = None
+    sc_iiig: int | None = None
+    campus: str
+    kind: str
+    university: str
     inst_code: str| None = Field(default=None,primary_key=True)
     branch_code: str| None = Field(default= None,primary_key=True)
     branch_name: str| None= None
@@ -147,7 +129,20 @@ class Courses_phase2(SQLModel, table=True):
     ewsg: int| None= None
     fee: int| None= None
 
-DATABASE_URL = "sqlite:///database.db"
+class Courses_phase1(VerifiedCourse, table=True):
+    __tablename__ = "courses_phase1"
+
+
+class Courses_phase2(VerifiedCourse, table=True):
+    __tablename__ = "courses_phase2"
+
+
+class Final2025(VerifiedCourse, table=True):
+    __tablename__ = "courses_2025_final"
+
+
+MODELS = {1: Courses_phase1, 2: Courses_phase2, 3: Courses_LastRank, 4: Final2025}
+DATABASE_URL = "sqlite:///admissions.db"
 
 engine = create_engine(
     DATABASE_URL,
@@ -184,8 +179,13 @@ def branches():
         return dict(sorted(result.items()))
 
 
-PHASES = {3: "Final · year unconfirmed", 1: "Phase 1 · 2025", 2: "Phase 2 · 2025"}
+PHASES = {4: "Final · 2025", 3: "Final · year unconfirmed", 1: "Phase 1 · 2025", 2: "Phase 2 · 2025"}
 SITE = "https://www.mycollegelist.xyz"
+def display_name(name):
+    return " ".join(word if len(word)<=3 or word in {"JNTUH","JNTU","IIIT","NIT","MGU"} else word.title() for word in name.split())
+
+
+templates.env.filters["display_name"] = display_name
 templates.env.globals.update(phases=PHASES, site=SITE)
 
 
@@ -272,10 +272,12 @@ FINDER_LIMIT = 112345678  # Existing API sentinel for nearby-rank search.
 
 
 def db_querying(session: Session, filters: CollegeFilter):
-    course = {1: Courses_phase1, 2: Courses_phase2}.get(filters.phase, Courses_LastRank)
+    course = MODELS.get(filters.phase, Courses_LastRank)
     column = filters.caste or "ocb"
     if column not in {c.lower() + g for c in caste_types for g in "bg"}:
         raise HTTPException(422, "Choose a valid category and seat group.")
+    if not hasattr(course,column):
+        raise HTTPException(422,"SC-II and SC-III are available for 2025 only.")
     rank = getattr(course, column)
     # Fetch only the requested cutoff column and visible metadata.
     query = select(
@@ -286,7 +288,7 @@ def db_querying(session: Session, filters: CollegeFilter):
     if filters.courses:
         query = query.where(course.branch_code.in_(filters.courses))
     if column.endswith("b"):
-        query = query.where(Colleges.coed == "COED")
+        query = query.where((course.campus if course != Courses_LastRank else Colleges.coed) == "COED")
 
     lower = filters.lower_rank or 0
     upper = filters.upper_rank if filters.upper_rank is not None else 10000
@@ -461,32 +463,39 @@ def update_list(request: Request, session: SessionDep, list_id: int,
                          "" if action == "remove" else "#choice-" + quote(college, safe=""))
 
 
+def search_context(request):
+    params = request.query_params
+    back = student_accounts.safe_next_path(params.get("back", ""))
+    parts = urlsplit(back)
+    if parts.path not in ("/search_results", "/smart_search_results") or not parts.query:
+        return {}
+    result = {"back": parts.path + "?" + urlencode(parse_qsl(parts.query))}
+    for key in ("branch", "category", "seat"):
+        if params.get(key):
+            result[key] = params[key]
+    return result
+
+
 @app.get("/colleges/{inst_code}")
 def particular_college(
     session: SessionDep, request: Request, inst_code: str, phase: int = 3,
     tab: Literal["cutoffs", "discussions"] = "cutoffs", thread: int | None = None,
     sort: Literal["new", "top", "active"] = "new",
 ):
-    if phase == 1:
-        course_table = Courses_phase1
-    elif phase == 2:
-        course_table = Courses_phase2
-    else:
-        course_table = Courses_LastRank
-
+    course_table = MODELS.get(phase)
     college = session.get(Colleges, inst_code)
     if not college:
         raise HTTPException(404, "College not found.")
     if phase not in PHASES:
         raise HTTPException(422, "Choose a listed counselling phase.")
-    back = student_accounts.safe_next_path(request.query_params.get("back", ""))
+    back = search_context(request).get("back", "")
     college_fee = None
     results = session.exec(
         select(course_table).where(course_table.inst_code == inst_code)
     ).all()
-    fee_courses = results if course_table is Courses_LastRank else session.exec(
-        select(Courses_LastRank).where(Courses_LastRank.inst_code == inst_code)
-    ).all()
+    if results and phase != 3:
+        college = college.model_copy(update=dict(coed=results[0].campus, affiliation=results[0].university, type=results[0].kind))
+    fee_courses = results if phase == 3 else []
     branch_fees = {course.branch_code: course.fee for course in fee_courses}
     fee_values = set(branch_fees.values())
     if len(fee_values) == 1 and None not in fee_values and all(
@@ -505,6 +514,7 @@ def particular_college(
         "college_fee": college_fee,
         "branch_fees": branch_fees,
         "college_tab": tab,
+        "carry": "&" + urlencode(search_context(request)) if back else "",
     }
     if page_account(request):
         context["saved_lists"] = counselling.lists_for(page_account(request)["id"], inst_code)
@@ -527,8 +537,8 @@ def particular_college(
     return response
 
 
-def discussion_redirect(inst_code: str, phase: int, thread: int | None, anchor: str = "", sort: str = "new"):
-    query = {"phase": phase, "tab": "discussions", "sort": sort}
+def discussion_redirect(request, inst_code: str, phase: int, thread: int | None, anchor: str = "", sort: str = "new"):
+    query = {"phase": phase, "tab": "discussions", "sort": sort, **search_context(request)}
     if thread is not None:
         query["thread"] = thread
     return RedirectResponse(f"/colleges/{quote(inst_code, safe='')}?{urlencode(query)}{anchor}", status_code=303)
@@ -546,7 +556,7 @@ def create_question(
     if session.get(Colleges, inst_code) is None:
         raise HTTPException(404, "College not found.")
     question_id = discussions.add_question(inst_code, account, title, body)
-    return discussion_redirect(inst_code, phase, question_id)
+    return discussion_redirect(request, inst_code, phase, question_id, sort=request.query_params.get("sort", "new") if request.query_params.get("sort") in discussions.FEED_ORDER else "new")
 
 
 @app.post("/colleges/{inst_code}/discussions/{question_id}/replies")
@@ -560,7 +570,7 @@ def create_reply(
 ):
     account = student_accounts.require_account(request, token)
     reply_id = discussions.add_reply(inst_code, question_id, account, body, parent_id)
-    return discussion_redirect(inst_code, phase, question_id, f"#reply-{reply_id}", sort)
+    return discussion_redirect(request, inst_code, phase, question_id, f"#reply-{reply_id}", sort)
 
 
 @app.post("/colleges/{inst_code}/discussions/{question_id}/vote")
@@ -576,7 +586,7 @@ def vote_on_discussion(
     account = student_accounts.require_account(request, token)
     discussions.set_vote(inst_code, question_id, account["id"], value, reply_id)
     anchor = f"#reply-{reply_id}" if reply_id is not None else (f"#post-{question_id}" if feed else "")
-    return discussion_redirect(inst_code, phase, None if feed else question_id, anchor, sort)
+    return discussion_redirect(request, inst_code, phase, None if feed else question_id, anchor, sort)
 
 
 @app.post("/colleges/{inst_code}/discussions/{question_id}/replies/{reply_id}/helpful")
@@ -588,7 +598,7 @@ def mark_reply_helpful(
 ):
     account = student_accounts.require_account(request, token)
     discussions.set_helpful(inst_code, question_id, reply_id, account["id"], helpful)
-    return discussion_redirect(inst_code, phase, question_id, f"#reply-{reply_id}")
+    return discussion_redirect(request, inst_code, phase, question_id, f"#reply-{reply_id}")
 
 @app.get("/api/colleges/")
 def api_read_colleges( session: SessionDep, filters: CollegeFilter):
