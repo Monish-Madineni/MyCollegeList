@@ -13,7 +13,7 @@
     {% if college_fee is not none %}
       <div><dt>Historical fee · year unknown</dt><dd>₹{{ '{:,}'.format(college_fee) }}</dd></div>
     {% endif %}
-  </dl>
+  </dl><button type="button" class="plain" data-pick="{{ college.inst_code }}">Compare</button>
   {% if account %}
     <details class="save-college" id="save" {% if request.query_params.get('save') %}open{% endif %}>
       {% if saved_lists|selectattr('saved_position')|first %}

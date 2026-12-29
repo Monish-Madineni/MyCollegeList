@@ -14,6 +14,7 @@ from rapidfuzz import fuzz, process
 import os
 import discussions
 import counselling
+import catalog
 import student_accounts
 from fastapi.staticfiles import StaticFiles
 
@@ -179,14 +180,14 @@ def branches():
         return dict(sorted(result.items()))
 
 
-PHASES = {4: "Final · 2025", 3: "Final · year unconfirmed", 1: "Phase 1 · 2025", 2: "Phase 2 · 2025"}
+PHASES = catalog.PHASES
 SITE = "https://www.mycollegelist.xyz"
 def display_name(name):
     return " ".join(word if len(word)<=3 or word in {"JNTUH","JNTU","IIIT","NIT","MGU"} else word.title() for word in name.split())
 
 
 templates.env.filters["display_name"] = display_name
-templates.env.globals.update(phases=PHASES, site=SITE)
+templates.env.globals.update(categories=catalog.CATEGORIES, seats=catalog.SEATS, phases=PHASES, site=SITE)
 
 
 def college_suggestion_items(session: Session, search_text: str, limit: int = 6):
@@ -643,3 +644,21 @@ async def handle_error(request: Request, exc):
     request.state.account = None
     return templates.TemplateResponse(request, "error.html", {"status": status, "message": message},
                                       status_code=status, headers=headers)
+
+
+@app.get("/compare")
+def compare(request: Request, codes: list[str] = Query([]), branch: str = "CSE", phase: int = 4,
+            caste: str = "OC", gender: str = "BOY", rank: str = ""):
+    codes = list(filter(None,codes))
+    if len(codes)>4 or len(set(codes))!=len(codes) or branch not in branches():
+        raise HTTPException(422,"Select up to four distinct colleges and a listed branch.")
+    if rank and (not rank.isdecimal() or len(rank)>8 or int(rank)<1):
+        raise HTTPException(422,"Enter a positive rank of up to eight digits.")
+    if phase not in MODELS or caste not in caste_types or gender not in catalog.SEATS:
+        raise HTTPException(422,"Invalid comparison filters.")
+    params=dict(codes=codes,branch=branch,phase=phase,caste=caste,gender=gender)
+    rows=[catalog.lookup(c,branch,phase,caste,gender) for c in codes]
+    for row in rows:
+        row["difference"]=f"{row['rank']-int(rank):+,}" if rank and row["rank"] is not None else None
+    return templates.TemplateResponse(request,"compare.html",dict(params,rank=rank,rows=rows,
+        colleges=catalog.directory(),course_types=branches(),share="/compare?"+urlencode(params,doseq=True)))

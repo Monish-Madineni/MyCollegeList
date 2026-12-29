@@ -1,0 +1,3 @@
+{% for key,label,values,current in [('branch','Branch',course_types,branch),('phase','Phase and year',phases,phase),('caste','Category',categories,caste),('gender','Seat group',seats,gender)] %}
+<label class="field">{{ label }}<select name="{{ key }}">{% for value in values %}<option value="{{ value }}" {% if value==current %}selected{% endif %}>{{ value ~ ' · ' ~ values[value]|title if key=='branch' else values[value] if values is mapping else 'SC (SC-I in 2025)' if value=='SC' else value|replace('_','-') }}</option>{% endfor %}</select></label>
+{% endfor %}

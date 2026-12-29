@@ -205,3 +205,33 @@ if (toggle) {
     toggle.textContent = expanded ? "Hide filters" : "Edit filters";
   };
 }
+
+const tray = document.querySelector('[data-tray]');
+const comparison = document.querySelector('[data-comparison]');
+let picks = [];
+try { picks = JSON.parse(sessionStorage.getItem('compare') || '[]'); } catch {}
+if (comparison) picks = new FormData(comparison).getAll('codes').filter(Boolean);
+function syncPicks() {
+  try { sessionStorage.setItem('compare', JSON.stringify(picks)); } catch {}
+  const params = new URLSearchParams();
+  picks.forEach(code => params.append('codes',code));
+  tray.href = '/compare?' + params;
+  tray.textContent = picks.length ? 'Compare ('+picks.length+')' : 'Compare';
+  tray.hidden = !!comparison;
+  document.querySelectorAll('[data-pick]').forEach(button => {
+    const selected = picks.includes(button.dataset.pick);
+    button.setAttribute('aria-pressed',String(selected));
+    button.textContent = selected ? 'Remove comparison' : 'Compare';
+    button.onclick = () => {
+      if (selected) picks = picks.filter(x=>x!==button.dataset.pick);
+      else if (picks.length < 4) picks.push(button.dataset.pick);
+      else return alert('Remove one college before adding another.');
+      syncPicks();
+    };
+  });
+}
+window.addEventListener('pageshow', () => {
+  try { picks = JSON.parse(sessionStorage.getItem('compare') || '[]'); } catch {}
+  syncPicks();
+});
+syncPicks();

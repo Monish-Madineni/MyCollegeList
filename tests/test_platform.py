@@ -198,3 +198,10 @@ class Platform(unittest.TestCase):
         for phase in (1,2,4):
             self.assertIn("ANUG",self.client.get(f"/search_results?phase={phase}&courses=CSE&upper_rank=999999&match=ANUG&caste=SC_II").text)
         self.assertIn("38,805",self.client.get("/colleges/AARM?phase=4").text)
+
+    def test_compare(self):
+        response=self.client.get("/compare?codes=AARM&codes=ANUG&rank=15000")
+        self.assertIn("+23,805",response.text)
+        self.assertNotIn("rank=",response.context["share"])
+        for params in ("codes=AARM&codes=AARM","codes=bad","codes=AARM&codes=ANUG&codes=ACEG&codes=SKEC&codes=TUCE","rank=-1"):
+            self.assertEqual(self.client.get("/compare?"+params).status_code,422)

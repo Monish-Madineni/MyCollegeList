@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Compare colleges | MyCollegeList{% endblock %}
+{% block content %}
+<header class="page-intro"><p class="eyebrow">TG EAPCET</p><h1>Compare colleges</h1>
+<p>Choose up to four colleges. Closing ranks are historical. A dash means unavailable.</p></header>
+<form class="panel tools" data-comparison>
+<div class="grid-fields">
+{% for i in range(4) %}
+<label class="field">College {{ i+1 }}<select name="codes"><option value="">Choose or remove</option>
+{% for code,c in colleges.items() %}<option value="{{ code }}" {% if codes[i]==code %}selected{% endif %}>{{ code }} · {{ c.inst_name|display_name }}</option>{% endfor %}
+</select></label>
+{% endfor %}
+{% include "context_fields.html" %}
+<label class="field">Your rank (optional)<input name="rank" type="number" min="1" max="99999999" value="{{ rank or '' }}"></label>
+</div><button class="button primary">Update comparison</button>
+{% if rows %}<a class="button vote-button" href="{{ share }}">Shareable link without rank</a>{% endif %}
+</form>
+{% if rows %}
+<div class="panel comparison" tabindex="0" role="region" aria-label="College comparison, scroll sideways">
+<table><caption>{{ phases[phase] }} · {{ branch }} · {{ 'SC-I' if caste=='SC' and phase!=3 else caste }} · {{ gender|title }}s</caption>
+<thead><tr><th scope="col">College</th>{% for c in rows %}<th scope="col"><a href="/colleges/{{ c.inst_code|urlencode }}?phase={{ phase }}&branch={{ branch }}">{{ c.inst_code }} · {{ c.inst_name|display_name }}</a></th>{% endfor %}</tr></thead>
+<tbody>
+{% for key,label in [('rank','Closing rank'),('difference','Closing minus yours'),('fee','Historical fee (undated)'),('place','Location'),('dist_code','District'),('affiliation','Affiliation'),('type','Type code'),('coed','Campus'),('estab','Established'),('available','Branches')] if rank or key!='difference' %}
+<tr><th scope="row">{{ label }}</th>{% for c in rows %}<td>{{ c[key]|join(', ') if key=='available' else ('₹' if key=='fee' and c.fee!=none else '') ~ (c[key] if c[key]!=none else '—') }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

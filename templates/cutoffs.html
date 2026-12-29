@@ -105,7 +105,7 @@
     <ul class="result-list">
       {% for item in results %}
       {% set url = '/colleges/' ~ item.inst_code|urlencode ~ '?' ~ {'phase': phase, 'branch': item.branch, 'category': selected_caste, 'seat': selected_gender, 'back': page_url(page)}|urlencode %}
-      <li class="match-row">
+      <li class="match-row"><button class="plain pick" data-pick="{{ item.inst_code }}" type="button">Compare</button>
         <a class="result" href="{{ url }}#branch-{{ item.branch }}">
           <span class="result-text">
             <span class="muted"><span class="code">{{ item.inst_code }}</span> {{ item.place|title if item.place else '' }}</span>
