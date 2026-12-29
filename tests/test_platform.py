@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from fastapi.testclient import TestClient
 
 sandbox = tempfile.TemporaryDirectory()
-os.environ.update(DATABASE_URL="", MCL_DISCUSSIONS_DB=sandbox.name + "/qa.db",
+os.environ.update(MCL_MODERATORS="", DATABASE_URL="", MCL_DISCUSSIONS_DB=sandbox.name + "/qa.db",
                   GOOGLE_CLIENT_ID="demo", GOOGLE_CLIENT_SECRET="demo",
                   GOOGLE_REDIRECT_URI="https://testserver/auth/google/callback")
 import main
@@ -274,3 +274,50 @@ class Platform(unittest.TestCase):
         self.assertIn("No verified dates",self.client.get("/updates").text)
         with patch("pathlib.Path.read_text",return_value='[{"year":2027,"source":"https://example.org","title":"Bad source","details":"Ignore"}]'):
             self.assertNotIn("Bad source",self.client.get("/updates").text)
+
+    def test_migration_replay(self):
+        import plans,moderation,counselling
+        token=self.login("existing")
+        pid=self.client.post("/counselling",data=dict(token=token,name="Original",college="AARM")).url.params["list_id"]
+        for _ in range(2):
+            counselling.initialize()
+            plans.initialize()
+            moderation.initialize()
+        r=self.client.get("/counselling?list_id="+pid)
+        self.assertEqual(r.context["codes"],["AARM"])
+        self.assertEqual(self.client.post("/plans",data=dict(token="bad",action="create",name="No")).status_code,403)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.get(f"/export/shortlists/{pid}/csv").status_code,401)
+
+    def test_reply_review_and_limits(self):
+        token=self.login("content")
+        page="/colleges/ACEG/discussions"
+        r=self.client.post(page,data=dict(token=token,title="Discussion",body="Local"))
+        url=str(r.url)
+        path=page+"/"+r.url.params["thread"]+"/replies"
+        parent=self.client.post(path,data=dict(token=token,body="Parent message")).url.fragment[6:]
+        self.client.post(path,data=dict(token=token,body="Child",parent_id=parent))
+        self.assertEqual(self.client.post("/report",data=dict(token="wrong",kind="reply",target=parent,reason="Other")).status_code,403)
+        self.client.post("/report",data=dict(token=token,kind="reply",target=parent,reason="Other"))
+        with auth.connection() as db:
+            uid=db.execute("SELECT id FROM accounts WHERE google_subject='content'").fetchone()[0]
+            flag=db.execute("SELECT id FROM flags WHERE kind='reply' AND target=?",(parent,)).fetchone()[0]
+        with patch.dict(os.environ,MCL_MODERATORS=str(uid)):
+            r=self.client.post("/moderation",data=dict(token=token,flag=flag,decision="hide"))
+            self.assertEqual(r.status_code,200)
+        r=self.client.get(url)
+        self.assertNotIn("Parent message",r.text)
+        self.assertIn("Child",r.text)
+        self.assertNotIn("Parent message",self.client.get("/profile").text)
+        with auth.connection() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM moderation_events WHERE flag=?",(flag,)).fetchone()[0],1)
+        for i in range(5):
+            r=self.client.post(path,data=dict(token=token,body=f"Answer {i}"))
+        self.assertEqual(r.status_code,429)
+
+    def test_comparison_limit_and_legacy(self):
+        self.assertEqual(len(self.client.get("/compare?codes=AARM&codes=ANUG&codes=ACEG&codes=TUCE").context["rows"]),4)
+        self.assertEqual(self.client.get("/colleges/ANUG").context["selected_phase"],4)
+        self.assertEqual(self.client.get("/compare?phase=3&caste=SC_II").status_code,422)
+        r=self.client.get("/search_results?courses=CSE&phase=3&upper_rank=50000")
+        self.assertIn("Historical fee (year unknown)",r.text)

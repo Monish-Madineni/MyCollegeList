@@ -410,9 +410,15 @@ td { font-variant-numeric: tabular-nums; }
 .phases { flex-wrap:wrap; }
 
 .grid-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.7rem;margin-bottom:1rem}
-.compare-tray {display:block;width:fit-content;position:sticky;bottom:.6rem;margin:1rem auto;z-index:3}
+.comparison-bar {padding:.7rem 0;text-align:right}
+.open-comparison,.comparison-bar a {color:var(--accent);font-weight:bold;font-size:.9rem;padding:.65rem}
+.match-row .open-comparison {order:4}
+
+.plan-cell {align-self:center}
+@media(max-width:950px){.match-row .result{flex-basis:100%}}
+
 .match-row {flex-wrap:wrap}
-.match-row .pick {order:3;width:100%;padding-left:1rem;min-height:36px;font-size:.86rem}
+.match-row .pick {order:3;width:auto;padding-left:1rem;min-height:36px;font-size:.86rem}
 .pick[aria-pressed=true] {text-decoration:underline}
 .comparison {overflow:auto;margin-top:1rem}
 .comparison table {width:100%;margin:0}

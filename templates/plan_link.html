@@ -1,4 +1,6 @@
 {% macro plan_link(code,branch,phase,caste,gender) %}
+{% if account or google_enabled %}
 {% set path='/plans?' ~ {'code':code,'branch':branch,'phase':phase,'caste':caste,'gender':gender}|urlencode %}
 <a class="button vote-button" href="{{ path if account else '/auth/google?' ~ {'next_path':path}|urlencode }}">Plan {{ branch }}</a>
+{% endif %}
 {% endmacro %}

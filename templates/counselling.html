@@ -59,7 +59,7 @@
       <li class="preference-row" id="choice-{{ code }}">
         <span class="count">#{{ loop.index }}</span>
         <a class="result-text" href="/colleges/{{ code|urlencode }}">
-          <strong>{{ directory[code].inst_name if code in directory else code }}</strong>
+          <strong>{{ directory[code].inst_name|display_name if code in directory else code }}</strong>
           <span class="muted">{{ code }}{% if code in directory %} · {{ directory[code].place }}{% endif %}</span>
         </a>
         <form class="preference-actions" action="{{ action }}" method="post">

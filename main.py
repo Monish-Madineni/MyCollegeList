@@ -15,6 +15,10 @@ import os
 import discussions
 import counselling
 import catalog
+import plans
+import moderation
+import logging
+import time
 import student_accounts
 from fastapi.staticfiles import StaticFiles
 
@@ -62,7 +66,7 @@ templates = Jinja2Templates(
     context_processors=[navigation_context],
 )
 
-caste_types=["OC","BC_A","BC_B","BC_C","BC_D","BC_E","ST","SC","SC_II","SC_III","EWS"]
+caste_types=catalog.CATEGORIES
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 class Colleges(SQLModel, table=True):
@@ -152,9 +156,19 @@ engine = create_engine(
 )
 
 
-student_accounts.initialize()
-discussions.initialize()
-counselling.initialize()
+def initialize_storage():
+    started = time.perf_counter()
+    with discussions.connection() as db:
+        for module in (student_accounts, discussions, counselling, plans, moderation):
+            module.initialize(db)
+    logging.getLogger("uvicorn.error").info(
+        "event=storage_ready elapsed_ms=%d", (time.perf_counter()-started)*1000)
+
+
+initialize_storage()
+
+
+
 def get_session():
     with Session(engine) as session:
         yield session
@@ -173,7 +187,7 @@ def directory():
 def branches():
     with Session(engine) as db:
         result = {}
-        for model in (Courses_LastRank, Courses_phase1, Courses_phase2):
+        for model in MODELS.values():
             for code, name in db.exec(select(model.branch_code, model.branch_name).distinct()):
                 if code and name:
                     result.setdefault(code, name.strip())
@@ -182,6 +196,7 @@ def branches():
 
 PHASES = catalog.PHASES
 SITE = "https://www.mycollegelist.xyz"
+@lru_cache(maxsize=256)
 def display_name(name):
     return " ".join(word if len(word)<=3 or word in {"JNTUH","JNTU","IIIT","NIT","MGU"} else word.title() for word in name.split())
 
@@ -341,7 +356,19 @@ def facets():
     return options
 
 
-templates.env.globals["facets"]=facets
+@lru_cache(maxsize=256)
+def facet_options(key, selected):
+    from markupsafe import Markup
+    labels={"GOV":"Government","PVT":"Private","UNIV":"University","SF":"Self-financed",
+            "GIRLS":"Women","COED":"Co-ed"}
+    # Only pre-render escaped directory values. No accounts or search ranks.
+    return Markup("").join(
+        Markup('<option value="{}"{}>{}</option>').format(value," selected" if value==selected else "",
+                                                       labels.get(value,value))
+        for value in facets()[key])
+
+
+templates.env.globals.update(facets=facets,facet_options=facet_options)
 
 
 @app.get("/smart_search/")
@@ -365,6 +392,8 @@ def search_results(request: Request, session: SessionDep, courses: list[str] = Q
         error = "Select at least one listed branch."
     elif phase not in PHASES or caste not in caste_types or gender not in ("BOY", "GIRL"):
         error = "Choose a listed phase, category and seat group."
+    elif phase==3 and caste in ("SC_II","SC_III"):
+        error="Choose a 2025 phase for SC-II or SC-III."
     elif finder and (not user_rank or not 1 <= user_rank <= 99999999):
         error = "Enter a positive rank of up to eight digits."
     elif not finder and not (0 <= lower_rank <= upper_rank <= 99999999 and upper_rank):
@@ -519,6 +548,8 @@ def particular_college(
     tab: Literal["cutoffs", "discussions"] = "cutoffs", thread: int | None = None,
     sort: Literal["new", "top", "active"] = "new",
 ):
+    if "phase" not in request.query_params and inst_code not in catalog.snapshot(3):
+        phase=next((k for k in (4,2,1) if inst_code in catalog.snapshot(k)),3)
     course_table = MODELS.get(phase)
     college = session.get(Colleges, inst_code)
     if not college:
@@ -690,7 +721,7 @@ def compare(request: Request, codes: list[str] = Query([]), branch: str = "CSE",
         raise HTTPException(422,"Select up to four distinct colleges and a listed branch.")
     if rank and (not rank.isdecimal() or len(rank)>8 or int(rank)<1):
         raise HTTPException(422,"Enter a positive rank of up to eight digits.")
-    if phase not in MODELS or caste not in caste_types or gender not in catalog.SEATS:
+    if phase not in MODELS or caste not in caste_types or gender not in catalog.SEATS or (phase==3 and caste in ("SC_II","SC_III")):
         raise HTTPException(422,"Invalid comparison filters.")
     params=dict(codes=codes,branch=branch,phase=phase,caste=caste,gender=gender)
     rows=[catalog.lookup(c,branch,phase,caste,gender) for c in codes]
@@ -701,8 +732,6 @@ def compare(request: Request, codes: list[str] = Query([]), branch: str = "CSE",
     return templates.TemplateResponse(request,"compare.html",dict(params,rank=rank,rows=rows,series=series,maximum=maximum,
         colleges=catalog.directory(),course_types=branches(),share="/compare?"+urlencode(params,doseq=True)))
 
-import plans
-plans.initialize()
 plans.install(app,templates,branches)
 
 
@@ -711,8 +740,6 @@ def export_list(request:Request,kind:str,pid:int,fmt:Literal["pdf","csv","print"
     from exports import render
     return render(request,templates,kind,pid,fmt)
 
-import moderation
-moderation.initialize()
 moderation.install(app,templates)
 
 

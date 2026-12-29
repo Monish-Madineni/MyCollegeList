@@ -217,10 +217,25 @@ function syncPicks() {
   picks.forEach(code => params.append('codes',code));
   tray.href = '/compare?' + params;
   tray.textContent = picks.length ? 'Compare ('+picks.length+')' : 'Compare';
-  tray.hidden = !!comparison;
+  const context = new URLSearchParams(location.search);
+  for (const field of ['phase','caste','gender','branch']) {
+    if (context.has(field)) params.set(field,context.get(field));
+  }
+  if (context.getAll('courses').length === 1) params.set('branch',context.get('courses'));
+  const shortcut = document.querySelector('[data-shortcut]');
+  shortcut.parentElement.hidden = !!comparison || !picks.length;
+  shortcut.href = '/compare?' + params;
+  shortcut.textContent = 'View comparison (' + picks.length + '/4)';
   document.querySelectorAll('[data-pick]').forEach(button => {
     const selected = picks.includes(button.dataset.pick);
     button.setAttribute('aria-pressed',String(selected));
+    if (button.nextElementSibling?.matches('.open-comparison')) button.nextElementSibling.remove();
+    if (selected) {
+      const open = shortcut.cloneNode(true);
+      open.removeAttribute('data-shortcut');
+      open.className = 'open-comparison';
+      button.after(open);
+    }
     button.textContent = selected ? 'Remove comparison' : 'Compare';
     button.onclick = () => {
       if (selected) picks = picks.filter(x=>x!==button.dataset.pick);
