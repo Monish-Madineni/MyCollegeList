@@ -14,7 +14,7 @@
 <button class="button primary" name="action" value="create">Create{% if code and not edit %} with {{ code }} · {{ branch }}{% endif %}</button></form>
 </aside>
 {% if plan %}
-<section class="panel tools"><h2>{{ plan.name }}</h2>
+<section class="panel tools"><h2>{{ plan.name }}</h2><nav class="phases" aria-label="Export">{% for fmt in ["pdf","csv","print"] %}<a href="/export/plans/{{ pid }}/{{ fmt }}">{{ fmt|upper }}</a>{% endfor %}</nav>
 <details class="advanced"><summary>Manage plan</summary>
 <form class="list-row" action="/plans" method="post">{{ fields() }}<label class="field">Name<input name="name" value="{{ plan.name }}" required maxlength="60"></label>
 <button class="button vote-button" name="action" value="rename">Rename</button>

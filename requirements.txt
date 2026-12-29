@@ -7,3 +7,4 @@ rapidfuzz
 google-auth[requests]
 psycopg[binary]
 python-dotenv
+reportlab>=4,<5

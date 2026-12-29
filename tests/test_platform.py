@@ -229,3 +229,16 @@ class Platform(unittest.TestCase):
         token=self.login("other")
         self.assertEqual(act("delete",pid=pid).status_code,404)
         self.assertEqual(self.client.get("/plans?pid="+pid).status_code,404)
+
+    def test_export(self):
+        token=self.login("export")
+        for kind,path,key in [("plans","/plans","pid"),("shortlists","/counselling","list_id")]:
+            pid=self.client.post(path,data=dict(token=token,action="create",name="Choices",college="AARM",code="AARM",branch="CSE")).url.params[key]
+            root=f"/export/{kind}/{pid}/"
+            for fmt,needle in [("pdf",b"%PDF"),("csv",b"AARM"),("print",b"Planning only")]:
+                r=self.client.get(root+fmt)
+                self.assertIn(needle,r.content)
+                self.assertIn("no-store",r.headers["cache-control"])
+            self.login("different")
+            self.assertEqual(self.client.get(root+"pdf").status_code,404)
+            token=self.login("export")

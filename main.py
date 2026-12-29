@@ -702,3 +702,9 @@ def compare(request: Request, codes: list[str] = Query([]), branch: str = "CSE",
 import plans
 plans.initialize()
 plans.install(app,templates,branches)
+
+
+@app.get("/export/{kind}/{pid}/{fmt}")
+def export_list(request:Request,kind:str,pid:int,fmt:Literal["pdf","csv","print"]):
+    from exports import render
+    return render(request,templates,kind,pid,fmt)

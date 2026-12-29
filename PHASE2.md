@@ -16,3 +16,7 @@ District, place, type, campus, affiliation and fee bounds combine before the fiv
 ## Add private ordered branch plans alongside existing lists
 
 New branch_plans and branch_entries tables reference the account and plan. No existing list rows migrate. A plan key is college plus branch. All changes lock the parent and rebuild its ordered rows atomically in one batch, with stale choice checks. Plan entries keep the selected phase, category and seat group. They do not submit options.
+
+## Export owned lists as PDF CSV or print views
+
+Install updated requirements including ReportLab. /export/{kind}/{id}/{format} always resolves the authenticated owner. Shortlist exports leave branch-dependent values blank with dashes. No public links or persistent files.
