@@ -425,3 +425,6 @@ caption {padding:1rem;font-weight:700}
 .plan-cell {padding:.35rem .85rem}
 .match-row .plan-cell .button {font-size:.85rem;margin:0}
 @media(max-width:700px){.match-row .result {flex-basis:100%}.match-row .pick{width:auto}}
+
+.trend{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-top:1rem}
+.trend span{flex-basis:12rem}.trend meter{flex:1;min-width:6rem;height:1.4rem}

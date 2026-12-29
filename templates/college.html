@@ -81,6 +81,7 @@
         <span class="fee"><span class="visually-hidden"></span>Historical fee (year unknown) ₹{{ '{:,}'.format(fee) }}</span>
       {% endif %}
     </summary>
+    <a class="button vote-button" href="/compare?codes={{ college.inst_code|urlencode }}&branch={{ course.branch_code }}&phase={{ selected_phase }}">Compare phases</a>
     {{ plan_link(college.inst_code,course.branch_code,selected_phase,category|replace('-','_') or 'OC',seat or 'BOY') }}
     <table>
       <caption class="visually-hidden">Closing ranks for {{ course.branch_name|title }}</caption>

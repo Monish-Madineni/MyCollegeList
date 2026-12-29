@@ -20,3 +20,7 @@ New branch_plans and branch_entries tables reference the account and plan. No ex
 ## Export owned lists as PDF CSV or print views
 
 Install updated requirements including ReportLab. /export/{kind}/{id}/{format} always resolves the authenticated owner. Shortlist exports leave branch-dependent values blank with dashes. No public links or persistent files.
+
+## Chart verified closing ranks across counselling phases
+
+Numeric meters and text compare three 2025 phases. Older fees and unsplit SC are not plotted as a second year. Extend FILES, TOTALS, table registry and category mappings only after a second official year is reviewed.

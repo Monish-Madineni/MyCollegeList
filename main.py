@@ -696,7 +696,9 @@ def compare(request: Request, codes: list[str] = Query([]), branch: str = "CSE",
     rows=[catalog.lookup(c,branch,phase,caste,gender) for c in codes]
     for row in rows:
         row["difference"]=f"{row['rank']-int(rank):+,}" if rank and row["rank"] is not None else None
-    return templates.TemplateResponse(request,"compare.html",dict(params,rank=rank,rows=rows,
+    series=[(c,p,catalog.lookup(c,branch,p,caste,gender)["rank"]) for c in codes for p in (1,2,4)]
+    maximum=max([v or 0 for _,_,v in series]+[1])
+    return templates.TemplateResponse(request,"compare.html",dict(params,rank=rank,rows=rows,series=series,maximum=maximum,
         colleges=catalog.directory(),course_types=branches(),share="/compare?"+urlencode(params,doseq=True)))
 
 import plans

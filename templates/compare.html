@@ -25,5 +25,11 @@
 <tr><th scope="row">{{ label }}</th>{% for c in rows %}<td>{{ c[key]|join(', ') if key=='available' else ('₹' if key=='fee' and c.fee!=none else '') ~ (c[key] if c[key]!=none else '—') }}</td>{% endfor %}</tr>
 {% endfor %}
 <tr><th scope="row">Preferences</th>{% for c in rows %}<td>{% if c.branch_name %}{{ plan_link(c.inst_code,branch,phase,caste,gender) }}{% else %}—{% endif %}</td>{% endfor %}</tr></tbody></table></div>
+<section class="panel tools"><h2>2025 closing ranks by phase</h2>
+<p>{{ branch }} · {{ 'SC-I' if caste=='SC' else caste }} · {{ seats[gender] }}. Each bar shows a closing rank number, from 0 to {{ maximum }}. These are phases in one year. No other verified years are available.</p>
+{% if caste!='SC' or phase!=3 %}
+{% for code,p,value in series %}<div class="trend"><span>{{ code }} · {{ phases[p] }}</span>
+<meter aria-label="{{ code }} {{ phases[p] }} closing rank" min="0" max="{{ maximum }}" value="{{ value or 0 }}" {% if not value %}hidden{% endif %}></meter><strong>{{ value or 'Unavailable' }}</strong></div>{% endfor %}
+{% else %}<p>Select a 2025 phase to view SC-I. The older SC column is not equivalent.</p>{% endif %}</section>
 {% endif %}
 {% endblock %}

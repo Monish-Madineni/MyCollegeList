@@ -242,3 +242,8 @@ class Platform(unittest.TestCase):
             self.login("different")
             self.assertEqual(self.client.get(root+"pdf").status_code,404)
             token=self.login("export")
+
+    def test_trends(self):
+        r=self.client.get("/compare?codes=AARM&phase=4")
+        self.assertEqual(r.context["series"],[("AARM",1,24147),("AARM",2,30248),("AARM",4,38805)])
+        self.assertEqual(r.text.count("<meter"),3)
