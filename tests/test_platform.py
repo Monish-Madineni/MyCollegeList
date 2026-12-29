@@ -213,3 +213,19 @@ class Platform(unittest.TestCase):
         self.assertIn("district=HYD",r.context["page_url"](2))
         self.assertEqual(self.client.get(path+"&phase=1").status_code,422)
         self.assertEqual(self.client.get(path+"&min_fee=70000").status_code,422)
+
+    def test_plans(self):
+        token=self.login("planner")
+        def act(action,**kwargs):
+            return self.client.post("/plans",data=dict(action=action,token=token,**kwargs))
+        pid=act("create",name="Test").url.params["pid"]
+        for branch in ("CSE","CSM"):
+            self.assertEqual(act("add",pid=pid,code="AARM",branch=branch).status_code,200)
+        self.assertEqual(act("add",pid=pid,code="AARM",branch="CSE").status_code,409)
+        r=act("move",pid=pid,position=2,target=1,expected="AARM|CSM")
+        self.assertEqual(r.context["rows"][0]["branch"],"CSM")
+        self.assertEqual(len(act("duplicate",pid=pid).context["rows"]),2)
+        self.assertEqual(act("edit",pid=pid,position=1,expected="AARM|CSM",code="ACEG",branch="CSE").status_code,200)
+        token=self.login("other")
+        self.assertEqual(act("delete",pid=pid).status_code,404)
+        self.assertEqual(self.client.get("/plans?pid="+pid).status_code,404)

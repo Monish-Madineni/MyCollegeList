@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Compare colleges | MyCollegeList{% endblock %}
 {% block content %}
+{% from "plan_link.html" import plan_link with context %}
 <header class="page-intro"><p class="eyebrow">TG EAPCET</p><h1>Compare colleges</h1>
 <p>Choose up to four colleges. Closing ranks are historical. A dash means unavailable.</p></header>
 <form class="panel tools" data-comparison>
@@ -23,6 +24,6 @@
 {% for key,label in [('rank','Closing rank'),('difference','Closing minus yours'),('fee','Historical fee (undated)'),('place','Location'),('dist_code','District'),('affiliation','Affiliation'),('type','Type code'),('coed','Campus'),('estab','Established'),('available','Branches')] if rank or key!='difference' %}
 <tr><th scope="row">{{ label }}</th>{% for c in rows %}<td>{{ c[key]|join(', ') if key=='available' else ('₹' if key=='fee' and c.fee!=none else '') ~ (c[key] if c[key]!=none else '—') }}</td>{% endfor %}</tr>
 {% endfor %}
-</tbody></table></div>
+<tr><th scope="row">Preferences</th>{% for c in rows %}<td>{% if c.branch_name %}{{ plan_link(c.inst_code,branch,phase,caste,gender) }}{% else %}—{% endif %}</td>{% endfor %}</tr></tbody></table></div>
 {% endif %}
 {% endblock %}

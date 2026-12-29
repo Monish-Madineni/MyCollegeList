@@ -12,3 +12,7 @@ catalog.py caches only read-only public records by phase. Comparison selections 
 ## Apply optional institution and historical fee filters before rank selection
 
 District, place, type, campus, affiliation and fee bounds combine before the five closest lower ranks. Fee ranges are available only for undated fees. Branch, category, year and phase stay in the main filters.
+
+## Add private ordered branch plans alongside existing lists
+
+New branch_plans and branch_entries tables reference the account and plan. No existing list rows migrate. A plan key is college plus branch. All changes lock the parent and rebuild its ordered rows atomically in one batch, with stale choice checks. Plan entries keep the selected phase, category and seat group. They do not submit options.

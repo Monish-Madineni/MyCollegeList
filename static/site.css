@@ -421,3 +421,7 @@ td { font-variant-numeric: tabular-nums; }
 caption {padding:1rem;font-weight:700}
 
 .advanced summary {cursor:pointer;font-weight:700;padding:.5rem 0}.advanced .field{margin-top:.65rem}
+
+.plan-cell {padding:.35rem .85rem}
+.match-row .plan-cell .button {font-size:.85rem;margin:0}
+@media(max-width:700px){.match-row .result {flex-basis:100%}.match-row .pick{width:auto}}

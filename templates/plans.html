@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Branch preferences | MyCollegeList{% endblock %}
+{% macro fields() %}<input type="hidden" name="token" value="{{ account.csrf_token }}"><input type="hidden" name="pid" value="{{ pid }}">{% endmacro %}
+{% block content %}
+<header class="page-intro"><a href="/counselling">← College shortlists</a><h1>Branch preferences</h1>
+<p>Private planning only. This does not submit official web options. Historical ranks and fees do not guarantee admission or current costs.</p></header>
+{% if request.query_params.get('saved') %}<p class="list-notice" role="status">Changes saved.</p>{% endif %}
+<div class="search-layout preference-layout">
+<aside class="panel tools">
+{% for p in plans %}<a class="list-row" href="?pid={{ p.id }}{% if code and not edit %}&{{ {'code':code,'branch':branch,'phase':phase,'caste':caste,'gender':gender}|urlencode }}{% endif %}" {% if pid==p.id %}aria-current="page"{% endif %}>{{ p.name }}</a>{% endfor %}
+<form method="post" action="/plans">{{ fields() }}
+<label class="field">New plan name<input name="name" maxlength="60" required></label>
+{% if code and not edit %}{% for k,v in [('code',code),('branch',branch),('phase',phase),('caste',caste),('gender',gender)] %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endif %}
+<button class="button primary" name="action" value="create">Create{% if code and not edit %} with {{ code }} · {{ branch }}{% endif %}</button></form>
+</aside>
+{% if plan %}
+<section class="panel tools"><h2>{{ plan.name }}</h2>
+<details class="advanced"><summary>Manage plan</summary>
+<form class="list-row" action="/plans" method="post">{{ fields() }}<label class="field">Name<input name="name" value="{{ plan.name }}" required maxlength="60"></label>
+<button class="button vote-button" name="action" value="rename">Rename</button>
+<button class="button vote-button" name="action" value="duplicate" formnovalidate>Duplicate</button></form>
+<form method="post" action="/plans" data-delete-list>{{ fields() }}<button class="button vote-button" name="action" value="delete">Delete plan</button></form></details>
+<details id="editor" class="advanced" {% if not rows or code %}open{% endif %}><summary>{{ 'Edit preference' if edit else 'Add a branch' }}</summary>
+<form action="/plans" method="post">{{ fields() }}
+<input type="hidden" name="position" value="{{ edit }}"><input type="hidden" name="expected" value="{{ code }}|{{ branch }}">
+<label class="field">College<select name="code" required><option value="">Choose</option>{% for k,v in colleges.items() %}<option value="{{ k }}" {% if code==k %}selected{% endif %}>{{ k }} · {{ v.inst_name|display_name }}</option>{% endfor %}</select></label>
+<div class="grid-fields">{% include "context_fields.html" %}</div>
+<button name="action" value="{{ 'edit' if edit else 'add' }}" class="button primary">Save preference</button></form></details>
+<ol class="result-list">{% for r in rows %}
+<li class="tools"><strong>#{{ loop.index }} · {{ r.inst_code }} · {{ r.inst_name|display_name }}</strong>
+<p>{{ r.place }} · {{ r.branch }} · {{ r.branch_name|title }}</p>
+<p>{{ phases[r.phase] }} · {{ 'SC-I' if r.phase!=3 and r.caste=='SC' else r.caste }} · {{ seats[r.gender] }} · Closing rank {{ r.rank or '—' }} · Historical fee {{ r.fee if r.fee!=none else '—' }}</p>
+<form class="list-row" method="post" action="/plans">{{ fields() }}<input type="hidden" name="position" value="{{ loop.index }}"><input type="hidden" name="expected" value="{{ r.inst_code }}|{{ r.branch }}">
+<label>Position<input type="number" name="target" min="1" max="{{ rows|length }}" value="{{ loop.index }}" required></label>
+<button class="button vote-button" name="action" value="move">Move</button>
+<a href="?pid={{ pid }}&edit={{ loop.index }}#editor">Edit</a>
+<button class="button vote-button" name="action" value="remove">Remove</button></form></li>
+{% else %}<li>Add your first branch above.</li>{% endfor %}</ol>
+</section>{% else %}<p>Create a plan to start ranking college and branch combinations.</p>{% endif %}</div>
+{% endblock %}

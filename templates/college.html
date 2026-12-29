@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Discussions · ' if college_tab == 'discussions' else '' }}{{ question.title if question else (college.inst_name if college else 'College cutoffs') }} | MyCollegeList{% endblock %}
 {% block content %}
+{% from "plan_link.html" import plan_link with context %}
 {% if back %}<a class="discussion-back" href="{{ back }}#results">← Back to results</a>{% endif %}
 <header class="page-intro profile">
   <p class="eyebrow">{{ college.inst_code if college else 'TG EAPCET' }}</p>
@@ -80,6 +81,7 @@
         <span class="fee"><span class="visually-hidden"></span>Historical fee (year unknown) ₹{{ '{:,}'.format(fee) }}</span>
       {% endif %}
     </summary>
+    {{ plan_link(college.inst_code,course.branch_code,selected_phase,category|replace('-','_') or 'OC',seat or 'BOY') }}
     <table>
       <caption class="visually-hidden">Closing ranks for {{ course.branch_name|title }}</caption>
       <thead><tr><th scope="col">Category</th><th scope="col">Boys</th><th scope="col">Girls</th></tr></thead>

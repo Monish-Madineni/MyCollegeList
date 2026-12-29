@@ -5,6 +5,7 @@
 {% set branches = selected_courses|default(['CSE']) %}
 {% block title %}{{ page_title }} | MyCollegeList{% endblock %}
 {% block content %}
+{% from "plan_link.html" import plan_link with context %}
 <header class="page-intro">
   <p class="eyebrow">TG EAPCET</p>
   <h1>{{ page_title }}</h1>
@@ -128,6 +129,7 @@
             {% endif %}
           </span>
         </a>
+        <div class="plan-cell">{{ plan_link(item.inst_code,item.branch,phase,selected_caste,selected_gender) }}</div>
         {% if account or google_enabled %}<a class="button vote-button add-to-list" title="Add to list" aria-label="Add {{ item.inst_code }} to list" href="{{ url }}&amp;save=1#save">+</a>{% endif %}
       </li>
       {% endfor %}

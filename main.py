@@ -698,3 +698,7 @@ def compare(request: Request, codes: list[str] = Query([]), branch: str = "CSE",
         row["difference"]=f"{row['rank']-int(rank):+,}" if rank and row["rank"] is not None else None
     return templates.TemplateResponse(request,"compare.html",dict(params,rank=rank,rows=rows,
         colleges=catalog.directory(),course_types=branches(),share="/compare?"+urlencode(params,doseq=True)))
+
+import plans
+plans.initialize()
+plans.install(app,templates,branches)
