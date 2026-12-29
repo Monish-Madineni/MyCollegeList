@@ -268,6 +268,7 @@ class CollegeFilter(BaseModel):
     fee_upper: int| None= None
     gender: str| None=None
     phase: int| None=None
+    affiliation: str | None=None
 
 FINDER_LIMIT = 112345678  # Existing API sentinel for nearby-rank search.
 
@@ -291,6 +292,18 @@ def db_querying(session: Session, filters: CollegeFilter):
     if column.endswith("b"):
         query = query.where((course.campus if course != Courses_LastRank else Colleges.coed) == "COED")
 
+    for col, values in [(Colleges.dist_code,filters.include_dist_codes),(Colleges.place,filters.include_places),
+                        (course.kind if course != Courses_LastRank else Colleges.type,filters.include_college_types)]:
+        if values:
+            query=query.where(col.in_(values))
+    if filters.coed:
+        query=query.where((course.campus if course != Courses_LastRank else Colleges.coed)==filters.coed)
+    if filters.affiliation:
+        query=query.where((course.university if course != Courses_LastRank else Colleges.affiliation)==filters.affiliation)
+    if filters.fee_lower is not None:
+        query=query.where(course.fee>=filters.fee_lower)
+    if filters.fee_upper is not None:
+        query=query.where(course.fee<=filters.fee_upper)
     lower = filters.lower_rank or 0
     upper = filters.upper_rank if filters.upper_rank is not None else 10000
     nearby = []
@@ -298,17 +311,10 @@ def db_querying(session: Session, filters: CollegeFilter):
         below = query.where(rank < lower).order_by(rank.desc()).limit(5)
         nearby = list(reversed(session.exec(below).all()))
     else:
-        for field, include, exclude in (
-            (Colleges.dist_code, filters.include_dist_codes, filters.exclude_dist_codes),
-            (Colleges.place, filters.include_places, filters.exclude_places),
-            (Colleges.type, filters.include_college_types, filters.exclude_college_types),
-        ):
-            if include:
-                query = query.where(field.in_(include))
+        for field, exclude in [(Colleges.dist_code,filters.exclude_dist_codes),(Colleges.place,filters.exclude_places),
+                               (Colleges.type,filters.exclude_college_types)]:
             if exclude:
-                query = query.where(field.notin_(exclude))
-        if filters.coed:
-            query = query.where(Colleges.coed == filters.coed)
+                query=query.where(field.notin_(exclude))
     matches = session.exec(query.where(rank >= lower, rank <= upper).order_by(rank.asc())).all()
     return [dict(row._mapping) for row in nearby + matches]
 
@@ -320,6 +326,23 @@ def homepage(request: Request ):
         "home.html",
         {"total": len(directory()), "branch_count": len(branches())}
     )
+
+@lru_cache(maxsize=1)
+def facets():
+    options = {}
+    for key, source, override in [("district","dist_code",None),("place","place",None),
+                                  ("kind","type","kind"),("campus","coed","campus"),
+                                  ("affiliation","affiliation","university")]:
+        values={c[source] for c in catalog.directory().values()}
+        if override:
+            for p in (1,2,4):
+                values.update(next(iter(rows.values()))[override] for rows in catalog.snapshot(p).values())
+        options[key]=sorted(filter(None,values))
+    return options
+
+
+templates.env.globals["facets"]=facets
+
 
 @app.get("/smart_search/")
 @app.get("/search/")
@@ -346,9 +369,21 @@ def search_results(request: Request, session: SessionDep, courses: list[str] = Q
         error = "Enter a positive rank of up to eight digits."
     elif not finder and not (0 <= lower_rank <= upper_rank <= 99999999 and upper_rank):
         error = "Enter a positive ending rank at least as high as the starting rank (up to eight digits)."
+    extra={k:request.query_params.get(k) for k in [*facets(),"min_fee","max_fee"] if request.query_params.get(k)}
+    if any(k in facets() and v not in facets()[k] for k,v in extra.items()):
+        error="Choose a listed filter value."
+    fees=[extra.get(k,"") for k in ("min_fee","max_fee")]
+    if any(fees) and (phase!=3 or any(x and (not x.isdecimal() or len(x)>8) for x in fees)
+                      or int(fees[0] or 0)>int(fees[1] or 99999999)):
+        error="Fee ranges require the undated Final archive and a minimum no higher than the maximum."
     rows = []
     if not error:
         rows = db_querying(session, CollegeFilter(
+            include_places=[extra["place"]] if "place" in extra else None,
+            include_dist_codes=[extra["district"]] if "district" in extra else None,
+            include_college_types=[extra["kind"]] if "kind" in extra else None,
+            coed=extra.get("campus"),affiliation=extra.get("affiliation"),
+            fee_lower=fees[0] or None,fee_upper=fees[1] or None,
             courses=courses, caste=(caste + gender[0]).lower(), phase=phase,
             lower_rank=user_rank if finder else lower_rank, upper_rank=FINDER_LIMIT if finder else upper_rank))
     if match.strip():
@@ -362,7 +397,7 @@ def search_results(request: Request, session: SessionDep, courses: list[str] = Q
         rows.sort(key=lambda r: abs(r["last_rank"] - user_rank))
     pages = max(1, (len(rows)+19)//20)
     page = max(1, min(page, pages))
-    query = dict(courses=courses, caste=caste, gender=gender, phase=phase)
+    query = dict(courses=courses, caste=caste, gender=gender, phase=phase, **extra)
     if finder:
         query.update(user_rank=user_rank)
     else:
@@ -375,7 +410,8 @@ def search_results(request: Request, session: SessionDep, courses: list[str] = Q
         "selected_userrank": user_rank or "", "selected_lowerrank": lower_rank,
         "selected_upperrank": upper_rank, "results": rows[(page-1)*20:page*20],
         "total": len(rows), "error": error, "page": page, "pages": pages, "page_url": page_url,
-        "order": order, "match": match, "params": query,
+        "order": order, "match": match, "params": query, "extra":extra,
+        "without":lambda k: request.url.path+"?"+urlencode(dict({a:b for a,b in query.items() if a!=k},match=match,order=order),doseq=True),
     }, status_code=422 if error else 200)
 
 

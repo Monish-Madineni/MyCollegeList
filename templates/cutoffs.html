@@ -66,6 +66,14 @@
         {% endfor %}
       </select>
     </label>
+    <details class="advanced" {% if extra %}open{% endif %}><summary>Advanced filters</summary>
+      {% for key,values in facets().items() %}
+      <label class="field">{{ 'Institution type' if key=='kind' else key|title }}<select name="{{ key }}"><option value="">Any</option>
+      {% for value in values %}<option value="{{ value }}" {% if request.query_params.get(key)==value %}selected{% endif %}>{{ {'GOV':'Government','PVT':'Private','UNIV':'University','SF':'Self-financed','GIRLS':'Women','COED':'Co-ed'}.get(value,value) }}</option>{% endfor %}
+      </select></label>{% endfor %}
+      <p class="note">Historical fees · undated Final only</p>
+      <div class="fields-row">{% for key,label in [('min_fee','Min ₹'),('max_fee','Max ₹')] %}<label class="field">{{ label }}<input type="number" name="{{ key }}" min="0" max="99999999" value="{{ request.query_params.get(key,'') }}"></label>{% endfor %}</div>
+    </details>
     <button class="button primary" type="submit">{{ 'Find colleges' if finder else 'Show cutoffs' }}</button>
   </form>
   </div>
@@ -77,6 +85,7 @@
     {% if selected_phase is defined and not error %}
     <div class="tools">
       <p>{{ branches|join(', ') }} · {{ 'SC-I' if selected_caste == 'SC' and phase != 3 else selected_caste|replace('_','-') }} · {{ 'Boys' if selected_gender == 'BOY' else 'Girls' }} · {{ phases[phase] }} · Rank {{ selected_userrank if finder else selected_lowerrank ~ '–' ~ selected_upperrank }}</p>
+      {% for key,value in extra.items() %}<a class="button vote-button" href="{{ without(key) }}#results" aria-label="Remove {{ key }}">{{ key|replace('_',' ') }} · {{ value }} ×</a>{% endfor %}
       {% if results or match %}
       <form class="refine" action="{{ request.url.path }}#results">
         {% for code in branches %}<input type="hidden" name="courses" value="{{ code }}">{% endfor %}

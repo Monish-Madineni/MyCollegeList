@@ -419,3 +419,5 @@ td { font-variant-numeric: tabular-nums; }
 .comparison :is(th,td) {min-width:12rem;text-align:left;padding:.85rem;vertical-align:top}
 .comparison th:first-child {min-width:7rem;width:7rem;position:sticky;left:0;background:var(--field)}
 caption {padding:1rem;font-weight:700}
+
+.advanced summary {cursor:pointer;font-weight:700;padding:.5rem 0}.advanced .field{margin-top:.65rem}

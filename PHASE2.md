@@ -8,3 +8,7 @@ Phase 1 went from 907/942 to 942/942, Phase 2 from 920/960 to 960/960. All 18 sh
 ## Compare up to four colleges
 
 catalog.py caches only read-only public records by phase. Comparison selections persist in session storage. Public link omits personal rank.
+
+## Apply optional institution and historical fee filters before rank selection
+
+District, place, type, campus, affiliation and fee bounds combine before the five closest lower ranks. Fee ranges are available only for undated fees. Branch, category, year and phase stay in the main filters.

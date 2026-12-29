@@ -205,3 +205,11 @@ class Platform(unittest.TestCase):
         self.assertNotIn("rank=",response.context["share"])
         for params in ("codes=AARM&codes=AARM","codes=bad","codes=AARM&codes=ANUG&codes=ACEG&codes=SKEC&codes=TUCE","rank=-1"):
             self.assertEqual(self.client.get("/compare?"+params).status_code,422)
+
+    def test_filters(self):
+        path="/smart_search_results?courses=CSE&user_rank=15000&district=HYD&place=BANDLAGUDA&kind=PVT&affiliation=JNTUH&campus=COED&min_fee=60000&max_fee=60000"
+        r=self.client.get(path)
+        self.assertIn("AARM",[row["inst_code"] for row in r.context["results"]])
+        self.assertIn("district=HYD",r.context["page_url"](2))
+        self.assertEqual(self.client.get(path+"&phase=1").status_code,422)
+        self.assertEqual(self.client.get(path+"&min_fee=70000").status_code,422)
