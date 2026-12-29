@@ -269,3 +269,8 @@ class Platform(unittest.TestCase):
             action["decision"]="restore"
             self.client.post("/moderation",data=action)
             self.assertEqual(self.client.get(str(r.url)).status_code,200)
+
+    def test_notices(self):
+        self.assertIn("No verified dates",self.client.get("/updates").text)
+        with patch("pathlib.Path.read_text",return_value='[{"year":2027,"source":"https://example.org","title":"Bad source","details":"Ignore"}]'):
+            self.assertNotIn("Bad source",self.client.get("/updates").text)

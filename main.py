@@ -714,3 +714,14 @@ def export_list(request:Request,kind:str,pid:int,fmt:Literal["pdf","csv","print"
 import moderation
 moderation.initialize()
 moderation.install(app,templates)
+
+
+@app.get("/updates")
+def updates(request: Request):
+    import json
+    from pathlib import Path
+    notices = json.loads(Path(BASE_DIR,"announcements.json").read_text(encoding="utf8"))
+    approved = [entry for entry in notices if all(entry.get(k) for k in ("title","details","year","source"))
+                and str(entry["year"]).isdigit() and len(str(entry["year"]))==4
+                and entry["source"].startswith("https://tgeapcet.nic.in/")]
+    return templates.TemplateResponse(request,"updates.html",{"notices":approved})

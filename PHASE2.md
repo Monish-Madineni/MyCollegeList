@@ -28,3 +28,7 @@ Numeric meters and text compare three 2025 phases. Older fees and unsplit SC are
 ## Add reporting and role-gated reversible moderation
 
 MCL_MODERATORS is a comma-separated list of administrator-approved internal account IDs, empty by default. Reports and posting share an eight-per-minute account limit and normalized duplicate check. Hidden posts are excluded from feeds, threads and profiles. Hidden replies retain a placeholder to keep their descendants readable. moderation_events records decisions and actor IDs. Audit access should be restricted. Configure staff before inviting reports.
+
+## Add a sourced counselling updates page
+
+announcements.json is a curated, versioned list of year, title, details and source. Require review of the TG EAPCET document before adding dates. Incomplete records and unofficial URLs are excluded. No notification infrastructure or paid services.

@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+{% block title %}TG EAPCET counselling updates | MyCollegeList{% endblock %}
+{% block content %}<section class="reading page-intro">
+<p class="eyebrow">TG EAPCET</p><h1>Counselling updates</h1>
+<p>Check the <a href="https://tgeapcet.nic.in/">official admissions portal</a> for changes to deadlines and instructions.</p>
+{% for item in notices %}<article class="panel tools"><h2>{{ item.year }} · {{ item.title }}</h2><p>{{ item.details }}</p><a href="{{ item.source }}">Official announcement</a></article>
+{% else %}<h2>No verified dates listed yet</h2><p>We’ll list registration, certificate verification, web options and seat allotment dates here once we’ve checked the official notice.</p>{% endfor %}</section>{% endblock %}
